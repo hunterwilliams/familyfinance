@@ -48,12 +48,30 @@ func (s *Service) CreateMember(ctx context.Context, name string) (models.Member,
 	return s.repo.CreateMember(ctx, h.ID, name)
 }
 
-func (s *Service) UpdateMember(ctx context.Context, id uuid.UUID, name, nameTh string) (models.Member, error) {
+func (s *Service) UpdateMember(ctx context.Context, id uuid.UUID, name, nameTh, defaultPaidFrom string) (models.Member, error) {
 	h, err := s.EnsureHousehold(ctx)
 	if err != nil {
 		return models.Member{}, err
 	}
-	return s.repo.UpdateMember(ctx, h.ID, id, name, nameTh)
+	if defaultPaidFrom == "" {
+		existing, err := s.repo.GetMember(ctx, h.ID, id)
+		if err != nil {
+			return models.Member{}, err
+		}
+		defaultPaidFrom = existing.DefaultPaidFrom
+	}
+	if defaultPaidFrom != models.PaidFromFamilyChecking {
+		defaultPaidFrom = models.PaidFromPersonal
+	}
+	return s.repo.UpdateMember(ctx, h.ID, id, name, nameTh, defaultPaidFrom)
+}
+
+func (s *Service) GetMember(ctx context.Context, id uuid.UUID) (models.Member, error) {
+	h, err := s.EnsureHousehold(ctx)
+	if err != nil {
+		return models.Member{}, err
+	}
+	return s.repo.GetMember(ctx, h.ID, id)
 }
 
 func (s *Service) ListAccounts(ctx context.Context) ([]models.Account, error) {
@@ -201,9 +219,10 @@ func (s *Service) BulkUpdateTransactions(ctx context.Context, items []BulkUpdate
 }
 
 type SettlementReport struct {
-	Month     string                        `json:"month"`
-	Positions map[string]settlement.Position `json:"positions"`
-	Debts     []settlement.Debt              `json:"debts"`
+	Month         string                          `json:"month"`
+	FamilyClaims  []settlement.FamilyClaim        `json:"family_claims"`
+	Positions     map[string]settlement.Position  `json:"positions"`
+	Debts         []settlement.Debt               `json:"debts"`
 }
 
 func (s *Service) SettlementReport(ctx context.Context, month string) (SettlementReport, error) {
@@ -222,13 +241,21 @@ func (s *Service) SettlementReport(ctx context.Context, month string) (Settlemen
 	if err != nil {
 		return SettlementReport{}, err
 	}
+	sts, err := s.repo.ListSettlements(ctx, h.ID)
+	if err != nil {
+		return SettlementReport{}, err
+	}
+
+	inMonth := func(d time.Time) bool {
+		return !d.Before(start) && d.Before(end)
+	}
 
 	var lines []settlement.Line
 	for _, t := range txns {
-		if t.IsJoint {
+		if !inMonth(t.TransactionDate) {
 			continue
 		}
-		if t.TransactionDate.Before(start) || !t.TransactionDate.Before(end) {
+		if t.IsJoint {
 			continue
 		}
 		shares := map[string]money.Satang{}
@@ -245,6 +272,10 @@ func (s *Service) SettlementReport(ctx context.Context, month string) (Settlemen
 			Shares:         shares,
 		})
 	}
+	claims := s.familyClaimsAllTime(txns, sts)
+	if claims == nil {
+		claims = []settlement.FamilyClaim{}
+	}
 
 	positions := settlement.CalculatePositions(lines)
 	debts := settlement.SimplifyDebts(positions)
@@ -253,18 +284,36 @@ func (s *Service) SettlementReport(ctx context.Context, month string) (Settlemen
 	}
 
 	return SettlementReport{
-		Month:     month,
-		Positions: positions,
-		Debts:     debts,
+		Month:        month,
+		FamilyClaims: claims,
+		Positions:    positions,
+		Debts:        debts,
 	}, nil
 }
 
 type EffectiveBalanceReport struct {
-	EffectiveBalanceSatang int64 `json:"effective_balance_satang"`
-	SnapshotBalanceSatang  int64 `json:"snapshot_balance_satang"`
-	PendingCCSatang        int64 `json:"pending_cc_satang"`
-	SettlementsSinceSatang int64 `json:"settlements_since_satang"`
-	GapSatang              int64 `json:"gap_satang"`
+	EffectiveBalanceSatang   int64 `json:"effective_balance_satang"`
+	SnapshotBalanceSatang    int64 `json:"snapshot_balance_satang"`
+	PendingCCSatang          int64 `json:"pending_cc_satang"`
+	OutstandingClaimsSatang  int64 `json:"outstanding_claims_satang"`
+	PayoutsSinceSatang       int64 `json:"payouts_since_satang"`
+	GapSatang                int64 `json:"gap_satang"`
+}
+
+func (s *Service) familyClaimsAllTime(txns []models.Transaction, sts []models.Settlement) []settlement.FamilyClaim {
+	paid := map[string]money.Satang{}
+	repaid := map[string]money.Satang{}
+	for _, t := range txns {
+		if t.IsJoint && t.PaidByMemberID != nil {
+			paid[t.PaidByMemberID.String()] += money.Satang(t.AmountSatang)
+		}
+	}
+	for _, st := range sts {
+		if st.Kind == models.SettlementHouseholdPayout {
+			repaid[st.ToMemberID.String()] += money.Satang(st.AmountSatang)
+		}
+	}
+	return settlement.CalculateFamilyClaims(paid, repaid)
 }
 
 func (s *Service) EffectiveBalance(ctx context.Context, checkingAccountID uuid.UUID, ccAccountID *uuid.UUID) (EffectiveBalanceReport, error) {
@@ -293,24 +342,31 @@ func (s *Service) EffectiveBalance(ctx context.Context, checkingAccountID uuid.U
 		}
 	}
 
-	settlementsSince := int64(0)
+	payoutsSince := int64(0)
 	if !since.IsZero() {
-		settlementsSince, err = s.repo.SumSettlementsSince(ctx, h.ID, since)
+		payoutsSince, err = s.repo.SumHouseholdPayoutsSince(ctx, h.ID, since)
 		if err != nil {
 			return EffectiveBalanceReport{}, err
 		}
 	}
 
-	effective := balance.EffectiveCheckingBalance(balance.Input{
-		LatestSnapshot:   money.Satang(snapshotSatang),
-		PendingCCCharges: money.Satang(pendingCC),
-		SettlementsSince: money.Satang(settlementsSince),
-	})
-
 	txns, err := s.repo.ListTransactions(ctx, h.ID)
 	if err != nil {
 		return EffectiveBalanceReport{}, err
 	}
+	sts, err := s.repo.ListSettlements(ctx, h.ID)
+	if err != nil {
+		return EffectiveBalanceReport{}, err
+	}
+	outstanding := settlement.TotalOutstanding(s.familyClaimsAllTime(txns, sts))
+
+	effective := balance.EffectiveCheckingBalance(balance.Input{
+		LatestSnapshot:       money.Satang(snapshotSatang),
+		PendingCCCharges:     money.Satang(pendingCC),
+		OutstandingClaims:    outstanding,
+		PayoutsSinceSnapshot: money.Satang(payoutsSince),
+	})
+
 	var ledger int64
 	for _, t := range txns {
 		if t.AccountID != nil && *t.AccountID == checkingAccountID {
@@ -320,11 +376,12 @@ func (s *Service) EffectiveBalance(ctx context.Context, checkingAccountID uuid.U
 	recon := balance.Reconcile(money.Satang(snapshotSatang), money.Satang(ledger))
 
 	return EffectiveBalanceReport{
-		EffectiveBalanceSatang: int64(effective),
-		SnapshotBalanceSatang:  snapshotSatang,
-		PendingCCSatang:        pendingCC,
-		SettlementsSinceSatang: settlementsSince,
-		GapSatang:              int64(recon.Gap),
+		EffectiveBalanceSatang:  int64(effective),
+		SnapshotBalanceSatang:   snapshotSatang,
+		PendingCCSatang:         pendingCC,
+		OutstandingClaimsSatang: int64(outstanding),
+		PayoutsSinceSatang:      payoutsSince,
+		GapSatang:               int64(recon.Gap),
 	}, nil
 }
 
@@ -358,7 +415,31 @@ func (s *Service) CreateSettlement(ctx context.Context, st models.Settlement) (m
 		return models.Settlement{}, err
 	}
 	st.HouseholdID = h.ID
+	if st.Kind == "" {
+		if st.FromAccountID != nil {
+			st.Kind = models.SettlementHouseholdPayout
+		} else {
+			st.Kind = models.SettlementMemberTransfer
+		}
+	}
 	return s.repo.CreateSettlement(ctx, st)
+}
+
+func FamilyAccounts(accounts []models.Account) (checking, credit *models.Account) {
+	for i := range accounts {
+		a := &accounts[i]
+		switch a.Type {
+		case models.AccountJointChecking:
+			if checking == nil {
+				checking = a
+			}
+		case models.AccountJointCredit:
+			if credit == nil {
+				credit = a
+			}
+		}
+	}
+	return checking, credit
 }
 
 func (s *Service) ListSavingsGoals(ctx context.Context) ([]models.SavingsGoal, error) {

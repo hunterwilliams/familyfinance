@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, formatTHB, thbToSatang, type Account } from '../api';
+import { bangkokDate } from '../dates';
 
 interface Props {
   accounts: Account[];
@@ -9,7 +10,7 @@ export default function ReconciliationPanel({ accounts }: Props) {
   const checking = accounts.find((a) => a.type === 'joint_checking');
   const cc = accounts.find((a) => a.type === 'joint_credit');
   const [report, setReport] = useState<Awaited<ReturnType<typeof api.getEffectiveBalance>> | null>(null);
-  const [snapshotDate, setSnapshotDate] = useState(new Date().toISOString().slice(0, 10));
+  const [snapshotDate, setSnapshotDate] = useState(() => bangkokDate());
   const [snapshotTHB, setSnapshotTHB] = useState('');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -73,6 +74,14 @@ export default function ReconciliationPanel({ accounts }: Props) {
           <div className="stat-card">
             <div className="label">Pending CC charges</div>
             <div className="value">{formatTHB(report.pending_cc_satang)}</div>
+          </div>
+          <div className="stat-card">
+            <div className="label">Owed to members</div>
+            <div className="value">{formatTHB(report.outstanding_claims_satang)}</div>
+          </div>
+          <div className="stat-card">
+            <div className="label">Payouts since snapshot</div>
+            <div className="value">{formatTHB(report.payouts_since_satang)}</div>
           </div>
           <div className="stat-card">
             <div className="label">Reconciliation gap</div>

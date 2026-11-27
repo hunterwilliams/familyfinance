@@ -13,12 +13,21 @@ type Household struct {
 	CreatedAt         time.Time `json:"created_at"`
 }
 
+const (
+	PaidFromFamilyChecking = "family_checking"
+	PaidFromPersonal       = "personal"
+
+	SettlementMemberTransfer  = "member_transfer"
+	SettlementHouseholdPayout = "household_payout"
+)
+
 type Member struct {
-	ID          uuid.UUID `json:"id"`
-	HouseholdID uuid.UUID `json:"household_id"`
-	Name        string    `json:"name"`
-	NameTh      string    `json:"name_th"`
-	CreatedAt   time.Time `json:"created_at"`
+	ID              uuid.UUID `json:"id"`
+	HouseholdID     uuid.UUID `json:"household_id"`
+	Name            string    `json:"name"`
+	NameTh          string    `json:"name_th"`
+	DefaultPaidFrom string    `json:"default_paid_from"`
+	CreatedAt       time.Time `json:"created_at"`
 }
 
 type AccountType string
@@ -169,6 +178,7 @@ type ReceiptParse struct {
 	AccountHolder  string     `json:"account_holder,omitempty"`
 	PaidByMemberID *uuid.UUID `json:"paid_by_member_id,omitempty"`
 	IsJoint        bool       `json:"is_joint"`
+	PaidFrom       string     `json:"paid_from,omitempty"`
 	RawText        string     `json:"raw_text,omitempty"`
 }
 
@@ -198,14 +208,16 @@ type CCStatementBalance struct {
 }
 
 type Settlement struct {
-	ID             uuid.UUID `json:"id"`
-	HouseholdID    uuid.UUID `json:"household_id"`
-	FromMemberID   uuid.UUID `json:"from_member_id"`
-	ToMemberID     uuid.UUID `json:"to_member_id"`
-	SettlementDate time.Time `json:"settlement_date"`
-	AmountSatang   int64     `json:"amount_satang"`
-	Note           *string   `json:"note,omitempty"`
-	CreatedAt      time.Time `json:"created_at"`
+	ID             uuid.UUID  `json:"id"`
+	HouseholdID    uuid.UUID  `json:"household_id"`
+	Kind           string     `json:"kind"`
+	FromMemberID   *uuid.UUID `json:"from_member_id,omitempty"`
+	FromAccountID  *uuid.UUID `json:"from_account_id,omitempty"`
+	ToMemberID     uuid.UUID  `json:"to_member_id"`
+	SettlementDate time.Time  `json:"settlement_date"`
+	AmountSatang   int64      `json:"amount_satang"`
+	Note           *string    `json:"note,omitempty"`
+	CreatedAt      time.Time  `json:"created_at"`
 }
 
 type SavingsGoal struct {

@@ -51,8 +51,8 @@ func (r *Repository) GetOrCreateDefaultHousehold(ctx context.Context) (models.Ho
 
 func (r *Repository) ListMembers(ctx context.Context, householdID uuid.UUID) ([]models.Member, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT id, household_id, name, COALESCE(name_th, ''), created_at FROM members
-		WHERE household_id = $1 ORDER BY name
+		SELECT id, household_id, name, COALESCE(name_th, ''), COALESCE(default_paid_from, 'personal'), created_at FROM members
+		WHERE household_id = $1 ORDER BY created_at, name
 	`, householdID)
 	if err != nil {
 		return nil, err
@@ -61,7 +61,7 @@ func (r *Repository) ListMembers(ctx context.Context, householdID uuid.UUID) ([]
 	var out = make([]models.Member, 0)
 	for rows.Next() {
 		var m models.Member
-		if err := rows.Scan(&m.ID, &m.HouseholdID, &m.Name, &m.NameTh, &m.CreatedAt); err != nil {
+		if err := rows.Scan(&m.ID, &m.HouseholdID, &m.Name, &m.NameTh, &m.DefaultPaidFrom, &m.CreatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
@@ -69,23 +69,35 @@ func (r *Repository) ListMembers(ctx context.Context, householdID uuid.UUID) ([]
 	return out, rows.Err()
 }
 
-func (r *Repository) CreateMember(ctx context.Context, householdID uuid.UUID, name string) (models.Member, error) {
+func scanMember(row pgx.Row) (models.Member, error) {
 	var m models.Member
-	err := r.pool.QueryRow(ctx, `
-		INSERT INTO members (household_id, name) VALUES ($1, $2)
-		RETURNING id, household_id, name, COALESCE(name_th, ''), created_at
-	`, householdID, name).Scan(&m.ID, &m.HouseholdID, &m.Name, &m.NameTh, &m.CreatedAt)
+	err := row.Scan(&m.ID, &m.HouseholdID, &m.Name, &m.NameTh, &m.DefaultPaidFrom, &m.CreatedAt)
 	return m, err
 }
 
-func (r *Repository) UpdateMember(ctx context.Context, householdID, id uuid.UUID, name, nameTh string) (models.Member, error) {
-	var m models.Member
-	err := r.pool.QueryRow(ctx, `
-		UPDATE members SET name = $3, name_th = $4
+func (r *Repository) GetMember(ctx context.Context, householdID, id uuid.UUID) (models.Member, error) {
+	row := r.pool.QueryRow(ctx, `
+		SELECT id, household_id, name, COALESCE(name_th, ''), COALESCE(default_paid_from, 'personal'), created_at
+		FROM members WHERE household_id = $1 AND id = $2
+	`, householdID, id)
+	return scanMember(row)
+}
+
+func (r *Repository) CreateMember(ctx context.Context, householdID uuid.UUID, name string) (models.Member, error) {
+	row := r.pool.QueryRow(ctx, `
+		INSERT INTO members (household_id, name) VALUES ($1, $2)
+		RETURNING id, household_id, name, COALESCE(name_th, ''), COALESCE(default_paid_from, 'personal'), created_at
+	`, householdID, name)
+	return scanMember(row)
+}
+
+func (r *Repository) UpdateMember(ctx context.Context, householdID, id uuid.UUID, name, nameTh, defaultPaidFrom string) (models.Member, error) {
+	row := r.pool.QueryRow(ctx, `
+		UPDATE members SET name = $3, name_th = $4, default_paid_from = $5
 		WHERE id = $1 AND household_id = $2
-		RETURNING id, household_id, name, COALESCE(name_th, ''), created_at
-	`, id, householdID, name, nameTh).Scan(&m.ID, &m.HouseholdID, &m.Name, &m.NameTh, &m.CreatedAt)
-	return m, err
+		RETURNING id, household_id, name, COALESCE(name_th, ''), COALESCE(default_paid_from, 'personal'), created_at
+	`, id, householdID, name, nameTh, defaultPaidFrom)
+	return scanMember(row)
 }
 
 func (r *Repository) ListAccounts(ctx context.Context, householdID uuid.UUID) ([]models.Account, error) {
@@ -293,9 +305,18 @@ func (r *Repository) UpdateTransaction(ctx context.Context, in UpdateTransaction
 	var t models.Transaction
 	err = tx.QueryRow(ctx, `
 		UPDATE transactions SET
-			account_id = COALESCE($2, account_id),
+			account_id = CASE
+				WHEN $2 IS NOT NULL THEN $2
+				WHEN $4 IS NOT NULL THEN NULL
+				WHEN $8 = true THEN $2
+				ELSE account_id
+			END,
 			category_id = COALESCE($3, category_id),
-			paid_by_member_id = CASE WHEN $8 = true THEN NULL ELSE COALESCE($4, paid_by_member_id) END,
+			paid_by_member_id = CASE
+				WHEN $4 IS NOT NULL THEN $4
+				WHEN $8 = true THEN NULL
+				ELSE paid_by_member_id
+			END,
 			transaction_date = COALESCE($5, transaction_date),
 			description = COALESCE($6, description),
 			amount_satang = COALESCE($7, amount_satang),
@@ -426,7 +447,8 @@ func (r *Repository) CreateCCBalance(ctx context.Context, b models.CCStatementBa
 
 func (r *Repository) ListSettlements(ctx context.Context, householdID uuid.UUID) ([]models.Settlement, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT id, household_id, from_member_id, to_member_id, settlement_date, amount_satang, note, created_at
+		SELECT id, household_id, COALESCE(kind, 'member_transfer'), from_member_id, from_account_id,
+		       to_member_id, settlement_date, amount_satang, note, created_at
 		FROM settlements WHERE household_id = $1 ORDER BY settlement_date DESC
 	`, householdID)
 	if err != nil {
@@ -436,7 +458,7 @@ func (r *Repository) ListSettlements(ctx context.Context, householdID uuid.UUID)
 	var out = make([]models.Settlement, 0)
 	for rows.Next() {
 		var s models.Settlement
-		if err := rows.Scan(&s.ID, &s.HouseholdID, &s.FromMemberID, &s.ToMemberID,
+		if err := rows.Scan(&s.ID, &s.HouseholdID, &s.Kind, &s.FromMemberID, &s.FromAccountID, &s.ToMemberID,
 			&s.SettlementDate, &s.AmountSatang, &s.Note, &s.CreatedAt); err != nil {
 			return nil, err
 		}
@@ -446,12 +468,19 @@ func (r *Repository) ListSettlements(ctx context.Context, householdID uuid.UUID)
 }
 
 func (r *Repository) CreateSettlement(ctx context.Context, s models.Settlement) (models.Settlement, error) {
+	if s.Kind == "" {
+		if s.FromAccountID != nil {
+			s.Kind = models.SettlementHouseholdPayout
+		} else {
+			s.Kind = models.SettlementMemberTransfer
+		}
+	}
 	err := r.pool.QueryRow(ctx, `
-		INSERT INTO settlements (household_id, from_member_id, to_member_id, settlement_date, amount_satang, note)
-		VALUES ($1, $2, $3, $4, $5, $6)
-		RETURNING id, household_id, from_member_id, to_member_id, settlement_date, amount_satang, note, created_at
-	`, s.HouseholdID, s.FromMemberID, s.ToMemberID, s.SettlementDate, s.AmountSatang, s.Note).Scan(
-		&s.ID, &s.HouseholdID, &s.FromMemberID, &s.ToMemberID,
+		INSERT INTO settlements (household_id, kind, from_member_id, from_account_id, to_member_id, settlement_date, amount_satang, note)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		RETURNING id, household_id, kind, from_member_id, from_account_id, to_member_id, settlement_date, amount_satang, note, created_at
+	`, s.HouseholdID, s.Kind, s.FromMemberID, s.FromAccountID, s.ToMemberID, s.SettlementDate, s.AmountSatang, s.Note).Scan(
+		&s.ID, &s.HouseholdID, &s.Kind, &s.FromMemberID, &s.FromAccountID, &s.ToMemberID,
 		&s.SettlementDate, &s.AmountSatang, &s.Note, &s.CreatedAt,
 	)
 	return s, err
@@ -512,12 +541,12 @@ func (r *Repository) SumCCChargesSince(ctx context.Context, accountID uuid.UUID,
 	return total, err
 }
 
-func (r *Repository) SumSettlementsSince(ctx context.Context, householdID uuid.UUID, since time.Time) (int64, error) {
+func (r *Repository) SumHouseholdPayoutsSince(ctx context.Context, householdID uuid.UUID, since time.Time) (int64, error) {
 	var total int64
 	err := r.pool.QueryRow(ctx, `
 		SELECT COALESCE(SUM(amount_satang), 0) FROM settlements
-		WHERE household_id = $1 AND settlement_date > $2
-	`, householdID, since).Scan(&total)
+		WHERE household_id = $1 AND kind = $2 AND settlement_date > $3
+	`, householdID, models.SettlementHouseholdPayout, since).Scan(&total)
 	return total, err
 }
 
@@ -540,7 +569,16 @@ func (r *Repository) SeedDefaults(ctx context.Context, householdID uuid.UUID) er
 		}
 		memberIDs = append(memberIDs, m.ID)
 	}
-	_ = memberIDs
+	if len(memberIDs) >= 1 {
+		if _, err := r.UpdateMember(ctx, householdID, memberIDs[0], "Member 1", "", models.PaidFromFamilyChecking); err != nil {
+			return err
+		}
+	}
+	if len(memberIDs) >= 2 {
+		if _, err := r.UpdateMember(ctx, householdID, memberIDs[1], "Member 2", "", models.PaidFromPersonal); err != nil {
+			return err
+		}
+	}
 
 	accounts := []models.Account{
 		{HouseholdID: householdID, Name: "SCB Joint Checking", Type: models.AccountJointChecking, Institution: "SCB"},

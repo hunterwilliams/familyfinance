@@ -1,6 +1,10 @@
 package settlement
 
-import "github.com/hunterwilliams/familyfinance/internal/domain/money"
+import (
+	"sort"
+
+	"github.com/hunterwilliams/familyfinance/internal/domain/money"
+)
 
 // Line represents one attributed transaction for settlement.
 type Line struct {
@@ -22,6 +26,50 @@ type Debt struct {
 	FromMemberID string       `json:"from_member_id"`
 	ToMemberID   string       `json:"to_member_id"`
 	Amount       money.Satang `json:"amount"`
+}
+
+// FamilyClaim is what joint checking owes a member for family expenses they funded.
+type FamilyClaim struct {
+	MemberID    string       `json:"member_id"`
+	Paid        money.Satang `json:"paid"`
+	Repaid      money.Satang `json:"repaid"`
+	Outstanding money.Satang `json:"outstanding"`
+}
+
+// CalculateFamilyClaims nets personal-funded family spend against household payouts.
+func CalculateFamilyClaims(paid, repaid map[string]money.Satang) []FamilyClaim {
+	ids := map[string]struct{}{}
+	for id := range paid {
+		ids[id] = struct{}{}
+	}
+	for id := range repaid {
+		ids[id] = struct{}{}
+	}
+	out := make([]FamilyClaim, 0, len(ids))
+	for id := range ids {
+		p := paid[id]
+		r := repaid[id]
+		outst := p - r
+		if outst < 0 {
+			outst = 0
+		}
+		out = append(out, FamilyClaim{MemberID: id, Paid: p, Repaid: r, Outstanding: outst})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Outstanding != out[j].Outstanding {
+			return out[i].Outstanding > out[j].Outstanding
+		}
+		return out[i].MemberID < out[j].MemberID
+	})
+	return out
+}
+
+func TotalOutstanding(claims []FamilyClaim) money.Satang {
+	var n money.Satang
+	for _, c := range claims {
+		n += c.Outstanding
+	}
+	return n
 }
 
 // CalculatePositions aggregates paid vs fair share per member.

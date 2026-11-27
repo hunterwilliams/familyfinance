@@ -15,6 +15,7 @@ import {
   setToken,
   setUnauthorizedHandler,
   type Account,
+  type AuthUser,
   type Category,
   type Member,
 } from './api';
@@ -29,6 +30,7 @@ export default function App() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [needsLink, setNeedsLink] = useState(false);
+  const [me, setMe] = useState<AuthUser | null>(null);
 
   const loadRefs = async () => {
     const [m, a, c] = await Promise.all([api.getMembers(), api.getAccounts(), api.getCategories()]);
@@ -60,8 +62,9 @@ export default function App() {
       return;
     }
     try {
-      const me = await api.me();
-      setNeedsLink(!!me.needs_link);
+      const user = await api.me();
+      setMe(user);
+      setNeedsLink(!!user.needs_link);
       await loadRefs();
       setAuthed(true);
     } catch {
@@ -129,10 +132,11 @@ export default function App() {
             members={members}
             accounts={accounts}
             categories={categories}
+            me={me}
             onAccountsChanged={loadRefs}
           />
         )}
-        {tab === 'settlement' && <SettlementDashboard members={members} />}
+        {tab === 'settlement' && <SettlementDashboard members={members} accounts={accounts} />}
         {tab === 'balance' && <ReconciliationPanel accounts={accounts} />}
         {tab === 'goals' && <SavingsGoalsPanel />}
         {tab === 'nanny' && <NannyPanel />}

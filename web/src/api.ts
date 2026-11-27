@@ -74,6 +74,7 @@ export interface Member {
   id: string;
   name: string;
   name_th?: string;
+  default_paid_from?: string;
 }
 
 export interface Account {
@@ -124,6 +125,7 @@ export interface SavingsGoal {
 
 export interface SettlementReport {
   month: string;
+  family_claims: Array<{ member_id: string; paid: number; repaid: number; outstanding: number }>;
   positions: Record<string, { member_id: string; paid: number; fair_share: number; net: number }>;
   debts: Array<{ from_member_id: string; to_member_id: string; amount: number }>;
 }
@@ -132,7 +134,8 @@ export interface EffectiveBalanceReport {
   effective_balance_satang: number;
   snapshot_balance_satang: number;
   pending_cc_satang: number;
-  settlements_since_satang: number;
+  outstanding_claims_satang: number;
+  payouts_since_satang: number;
   gap_satang: number;
 }
 
@@ -203,6 +206,7 @@ export interface ReceiptParse {
   account_holder?: string;
   paid_by_member_id?: string;
   is_joint?: boolean;
+  paid_from?: string;
 }
 
 export const api = {
@@ -212,7 +216,7 @@ export const api = {
   linkMember: (member_id: string) =>
     request<{ token: string }>('/api/v1/auth/link-member', { method: 'POST', body: JSON.stringify({ member_id }) }),
   getMembers: () => requestList<Member>('/api/v1/members'),
-  updateMember: (id: string, body: { name: string; name_th?: string }) =>
+  updateMember: (id: string, body: { name: string; name_th?: string; default_paid_from?: string }) =>
     request<Member>(`/api/v1/members/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   getAccounts: () => requestList<Account>('/api/v1/accounts'),
   createAccount: (body: { name: string; type?: string; institution?: string; member_id?: string }) =>
@@ -228,6 +232,7 @@ export const api = {
       ...r,
       debts: r.debts ?? [],
       positions: r.positions ?? {},
+      family_claims: r.family_claims ?? [],
     })),
   getEffectiveBalance: (checkingAccountId: string, ccAccountId?: string) => {
     const params = new URLSearchParams({ checking_account_id: checkingAccountId });
@@ -236,8 +241,15 @@ export const api = {
   },
   createBalanceSnapshot: (body: { account_id: string; snapshot_date: string; balance_satang: number; note?: string }) =>
     request('/api/v1/balance-snapshots', { method: 'POST', body: JSON.stringify(body) }),
-  createSettlement: (body: { from_member_id: string; to_member_id: string; settlement_date: string; amount_satang: number; note?: string }) =>
-    request('/api/v1/settlements', { method: 'POST', body: JSON.stringify(body) }),
+  createSettlement: (body: {
+    kind?: string;
+    from_member_id?: string;
+    from_account_id?: string;
+    to_member_id: string;
+    settlement_date: string;
+    amount_satang: number;
+    note?: string;
+  }) => request('/api/v1/settlements', { method: 'POST', body: JSON.stringify(body) }),
   getSavingsGoals: () => requestList<SavingsGoal>('/api/v1/savings-goals'),
   createSavingsGoal: (body: { name: string; target_satang: number; current_satang?: number; deadline?: string }) =>
     request<SavingsGoal>('/api/v1/savings-goals', { method: 'POST', body: JSON.stringify(body) }),

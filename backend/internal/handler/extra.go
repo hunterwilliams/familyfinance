@@ -12,6 +12,8 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/hunterwilliams/familyfinance/internal/ai"
+	"github.com/hunterwilliams/familyfinance/internal/auth"
+	"github.com/hunterwilliams/familyfinance/internal/domain/funding"
 	"github.com/hunterwilliams/familyfinance/internal/domain/namematch"
 	"github.com/hunterwilliams/familyfinance/internal/linebot"
 	"github.com/hunterwilliams/familyfinance/internal/models"
@@ -246,21 +248,57 @@ func (h *Handler) parseReceipt(c *gin.Context) {
 	}
 	texts := append([]string{fields.AccountHolder}, fields.NamesVisible...)
 	hit := namematch.MatchAll(texts, members)
+	paidFrom := ""
+	var paidBy *uuid.UUID
+	if hit.IsJoint {
+		paidFrom = funding.FamilyChecking
+		blob := strings.ToLower(fields.AccountHolder + " " + strings.Join(fields.NamesVisible, " "))
+		if strings.Contains(blob, "ktc") || strings.Contains(blob, "credit") {
+			paidFrom = funding.FamilyCredit
+		}
+	} else if hit.MemberID != nil {
+		paidFrom = funding.Personal
+		paidBy = hit.MemberID
+	} else if m := h.claimsMember(c, members); m != nil {
+		paidFrom = funding.NormalizeDefault(m.DefaultPaidFrom)
+		if paidFrom == funding.Personal {
+			id := m.ID
+			paidBy = &id
+		}
+	}
 	log.Info().
 		Str("account_holder", fields.AccountHolder).
 		Strs("names_visible", fields.NamesVisible).
-		Bool("is_joint", hit.IsJoint).
-		Interface("paid_by", hit.MemberID).
+		Str("paid_from", paidFrom).
+		Interface("paid_by", paidBy).
 		Msg("receipt payer match")
 	out := models.ReceiptParse{
 		AmountSatang:   amount,
 		Date:           date,
 		Merchant:       merchant,
 		AccountHolder:  fields.AccountHolder,
-		PaidByMemberID: hit.MemberID,
-		IsJoint:        hit.IsJoint,
+		PaidByMemberID: paidBy,
+		IsJoint:        true,
+		PaidFrom:       paidFrom,
 	}
 	c.JSON(http.StatusOK, out)
+}
+
+func (h *Handler) claimsMember(c *gin.Context, members []models.Member) *models.Member {
+	raw, ok := c.Get("claims")
+	if !ok {
+		return nil
+	}
+	cl, ok := raw.(auth.Claims)
+	if !ok || cl.MemberID == uuid.Nil {
+		return nil
+	}
+	for i := range members {
+		if members[i].ID == cl.MemberID {
+			return &members[i]
+		}
+	}
+	return nil
 }
 
 func memberHint(members []models.Member) string {

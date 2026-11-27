@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, formatTHB, thbToSatang, type Caregiver, type HourEntry, type PaidHoliday } from '../api';
+import { bangkokDate, bangkokMonth } from '../dates';
 
 const WEEKDAYS = [
   { id: 1, label: 'Mon' },
@@ -68,7 +69,7 @@ export default function NannyPanel() {
   const [page, setPage] = useState<'hours' | 'manage'>('hours');
   const [caregivers, setCaregivers] = useState<Caregiver[]>([]);
   const [entries, setEntries] = useState<HourEntry[]>([]);
-  const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [month, setMonth] = useState(() => bangkokMonth());
   const [name, setName] = useState('');
   const [rate, setRate] = useState('');
   const [defaultStart, setDefaultStart] = useState('09:00');
@@ -77,7 +78,7 @@ export default function NannyPanel() {
   const [edits, setEdits] = useState<Record<string, Edit>>({});
   const [form, setForm] = useState({
     caregiver_id: '',
-    work_date: new Date().toISOString().slice(0, 10),
+    work_date: bangkokDate(),
     start_time: '17:00',
     end_time: '18:00',
     note: '',

@@ -10,12 +10,22 @@ import (
 
 func TestEffectiveCheckingBalance(t *testing.T) {
 	result := balance.EffectiveCheckingBalance(balance.Input{
-		LatestSnapshot:       money.THB(50000),
-		PendingCCCharges:     money.THB(5000),
-		UnreimbursedPersonal: money.THB(2000),
-		SettlementsSince:     money.THB(1000),
+		LatestSnapshot:       money.THB(10000),
+		PendingCCCharges:     0,
+		OutstandingClaims:    money.THB(2000),
+		PayoutsSinceSnapshot: 0,
 	})
-	assert.Equal(t, money.THB(44000), result)
+	assert.Equal(t, money.THB(8000), result)
+}
+
+func TestEffectiveCheckingBalance_PayoutAfterSnapshot(t *testing.T) {
+	result := balance.EffectiveCheckingBalance(balance.Input{
+		LatestSnapshot:       money.THB(10000),
+		PendingCCCharges:     0,
+		OutstandingClaims:    0,
+		PayoutsSinceSnapshot: money.THB(2000),
+	})
+	assert.Equal(t, money.THB(8000), result)
 }
 
 func TestReconcile(t *testing.T) {

@@ -42,8 +42,14 @@ export default function TransactionList({ members, accounts, categories, transac
             <div className="txn-main">
               <div className="txn-top">
                 <span className="txn-date">{t.transaction_date.slice(0, 10)}</span>
-                {t.is_joint ? <span className="badge">Joint</span> : (
-                  <span>{t.paid_by_member_id ? memberMap[t.paid_by_member_id] : ''}</span>
+                {t.is_joint ? (
+                  <span className="badge">
+                    {t.paid_by_member_id
+                      ? `Family · ${memberMap[t.paid_by_member_id] || 'member'}`
+                      : `Family · ${t.account_id ? (accountMap[t.account_id] || 'account') : 'SCB'}`}
+                  </span>
+                ) : (
+                  <span>Split · {t.paid_by_member_id ? memberMap[t.paid_by_member_id] : ''}</span>
                 )}
               </div>
               {editing === t.id ? (

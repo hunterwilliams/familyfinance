@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/hunterwilliams/familyfinance/internal/auth"
 	"github.com/hunterwilliams/familyfinance/internal/config"
+	"github.com/hunterwilliams/familyfinance/internal/domain/tz"
 	"github.com/hunterwilliams/familyfinance/internal/models"
 	"github.com/hunterwilliams/familyfinance/internal/service"
 )
@@ -166,14 +167,15 @@ func (h *Handler) updateMember(c *gin.Context) {
 		return
 	}
 	var req struct {
-		Name   string `json:"name" binding:"required"`
-		NameTh string `json:"name_th"`
+		Name            string `json:"name" binding:"required"`
+		NameTh          string `json:"name_th"`
+		DefaultPaidFrom string `json:"default_paid_from"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	m, err := h.svc.UpdateMember(c.Request.Context(), id, req.Name, req.NameTh)
+	m, err := h.svc.UpdateMember(c.Request.Context(), id, req.Name, req.NameTh, req.DefaultPaidFrom)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -258,8 +260,8 @@ func (h *Handler) createTransaction(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "transaction_date must be YYYY-MM-DD"})
 		return
 	}
-	if req.IsJoint && req.AccountID == nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "account_id required for joint transactions"})
+	if req.IsJoint && req.PaidByMemberID == nil && req.AccountID == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "account_id required when family account paid"})
 		return
 	}
 	t, err := h.svc.CreateTransaction(c.Request.Context(), service.CreateTransactionRequest{
@@ -430,11 +432,13 @@ func (h *Handler) listSettlements(c *gin.Context) {
 
 func (h *Handler) createSettlement(c *gin.Context) {
 	var req struct {
-		FromMemberID   uuid.UUID `json:"from_member_id" binding:"required"`
-		ToMemberID     uuid.UUID `json:"to_member_id" binding:"required"`
-		SettlementDate string    `json:"settlement_date" binding:"required"`
-		AmountSatang   int64     `json:"amount_satang" binding:"required"`
-		Note           *string   `json:"note"`
+		Kind           string     `json:"kind"`
+		FromMemberID   *uuid.UUID `json:"from_member_id"`
+		FromAccountID  *uuid.UUID `json:"from_account_id"`
+		ToMemberID     uuid.UUID  `json:"to_member_id" binding:"required"`
+		SettlementDate string     `json:"settlement_date" binding:"required"`
+		AmountSatang   int64      `json:"amount_satang" binding:"required"`
+		Note           *string    `json:"note"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -445,8 +449,26 @@ func (h *Handler) createSettlement(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "settlement_date must be YYYY-MM-DD"})
 		return
 	}
+	kind := req.Kind
+	if kind == "" {
+		if req.FromAccountID != nil {
+			kind = models.SettlementHouseholdPayout
+		} else {
+			kind = models.SettlementMemberTransfer
+		}
+	}
+	if kind == models.SettlementMemberTransfer && req.FromMemberID == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "from_member_id required for member transfers"})
+		return
+	}
+	if kind == models.SettlementHouseholdPayout && req.FromAccountID == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "from_account_id required for household payouts"})
+		return
+	}
 	st, err := h.svc.CreateSettlement(c.Request.Context(), models.Settlement{
+		Kind:           kind,
 		FromMemberID:   req.FromMemberID,
+		FromAccountID:  req.FromAccountID,
 		ToMemberID:     req.ToMemberID,
 		SettlementDate: date,
 		AmountSatang:   req.AmountSatang,
@@ -462,7 +484,7 @@ func (h *Handler) createSettlement(c *gin.Context) {
 func (h *Handler) settlementReport(c *gin.Context) {
 	month := c.Query("month")
 	if month == "" {
-		month = time.Now().Format("2006-01")
+		month = tz.Month()
 	}
 	report, err := h.svc.SettlementReport(c.Request.Context(), month)
 	if err != nil {

@@ -52,6 +52,25 @@ func TestSimplifyDebts_TwoParty(t *testing.T) {
 	assert.Equal(t, money.THB(1000), debts[0].Amount)
 }
 
+func TestCalculateFamilyClaims_PersonalFamilySpend(t *testing.T) {
+	claims := settlement.CalculateFamilyClaims(
+		map[string]money.Satang{"hunter": money.THB(1000)},
+		map[string]money.Satang{},
+	)
+	assert.Len(t, claims, 1)
+	assert.Equal(t, "hunter", claims[0].MemberID)
+	assert.Equal(t, money.THB(1000), claims[0].Outstanding)
+	assert.Equal(t, money.THB(1000), settlement.TotalOutstanding(claims))
+}
+
+func TestCalculateFamilyClaims_AfterPayout(t *testing.T) {
+	claims := settlement.CalculateFamilyClaims(
+		map[string]money.Satang{"hunter": money.THB(1000)},
+		map[string]money.Satang{"hunter": money.THB(1000)},
+	)
+	assert.Equal(t, money.Satang(0), claims[0].Outstanding)
+}
+
 func TestSimplifyDebts_ThreePartyChain(t *testing.T) {
 	positions := map[string]settlement.Position{
 		"a": {MemberID: "a", Net: money.THB(100)},

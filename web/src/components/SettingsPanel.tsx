@@ -19,7 +19,7 @@ export default function SettingsPanel({ members, accounts, onAccountsChanged, on
   const [pmMember, setPmMember] = useState('');
   const [pmName, setPmName] = useState('');
   const [pmInstitution, setPmInstitution] = useState('');
-  const [memberDrafts, setMemberDrafts] = useState<Record<string, { name: string; name_th: string }>>({});
+  const [memberDrafts, setMemberDrafts] = useState<Record<string, { name: string; name_th: string; default_paid_from: string }>>({});
 
   useEffect(() => {
     api.getSettings().then((v) => {
@@ -33,9 +33,13 @@ export default function SettingsPanel({ members, accounts, onAccountsChanged, on
   }, [members, pmMember]);
 
   useEffect(() => {
-    const next: Record<string, { name: string; name_th: string }> = {};
+    const next: Record<string, { name: string; name_th: string; default_paid_from: string }> = {};
     for (const m of members) {
-      next[m.id] = { name: m.name, name_th: m.name_th || '' };
+      next[m.id] = {
+        name: m.name,
+        name_th: m.name_th || '',
+        default_paid_from: m.default_paid_from === 'family_checking' ? 'family_checking' : 'personal',
+      };
     }
     setMemberDrafts(next);
   }, [members]);
@@ -136,7 +140,11 @@ export default function SettingsPanel({ members, accounts, onAccountsChanged, on
       for (const m of members) {
         const d = memberDrafts[m.id];
         if (!d || !d.name.trim()) continue;
-        await api.updateMember(m.id, { name: d.name.trim(), name_th: d.name_th.trim() });
+        await api.updateMember(m.id, {
+          name: d.name.trim(),
+          name_th: d.name_th.trim(),
+          default_paid_from: d.default_paid_from,
+        });
       }
       setMsg('Member names saved');
       onMembersChanged();
@@ -177,7 +185,7 @@ export default function SettingsPanel({ members, accounts, onAccountsChanged, on
       <p className="muted">English and Thai names are used to guess who paid from a receipt. Use the name as it usually appears on slips — not much longer, and not the combined joint-account name.</p>
       <div className="form-col" style={{ maxWidth: 520 }}>
         {members.map((m) => {
-          const d = memberDrafts[m.id] || { name: m.name, name_th: m.name_th || '' };
+          const d = memberDrafts[m.id] || { name: m.name, name_th: m.name_th || '', default_paid_from: 'personal' };
           return (
             <div key={m.id} className="member-names">
               <label>English
@@ -192,6 +200,15 @@ export default function SettingsPanel({ members, accounts, onAccountsChanged, on
                   onChange={(e) => setMemberDrafts((prev) => ({ ...prev, [m.id]: { ...d, name_th: e.target.value } }))}
                 />
               </label>
+              <label>Default pay from
+                <select
+                  value={d.default_paid_from}
+                  onChange={(e) => setMemberDrafts((prev) => ({ ...prev, [m.id]: { ...d, default_paid_from: e.target.value } }))}
+                >
+                  <option value="family_checking">Family checking</option>
+                  <option value="personal">My money</option>
+                </select>
+              </label>
             </div>
           );
         })}
@@ -199,7 +216,7 @@ export default function SettingsPanel({ members, accounts, onAccountsChanged, on
       </div>
 
       <h3 style={{ fontSize: '0.95rem', marginTop: '1.5rem' }}>Payment methods</h3>
-      <p className="muted">Optional cards/accounts per person. When logging a personal expense you can leave the method blank.</p>
+      <p className="muted">Optional cards/accounts per person for history. You can log a family expense you paid without picking a method.</p>
       <div className="toolbar">
         <select value={pmMember} onChange={(e) => setPmMember(e.target.value)} aria-label="Member">
           {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}

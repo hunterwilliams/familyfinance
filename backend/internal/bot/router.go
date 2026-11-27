@@ -10,8 +10,10 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/hunterwilliams/familyfinance/internal/ai"
+	"github.com/hunterwilliams/familyfinance/internal/domain/funding"
 	"github.com/hunterwilliams/familyfinance/internal/domain/namematch"
 	"github.com/hunterwilliams/familyfinance/internal/domain/nanny"
+	"github.com/hunterwilliams/familyfinance/internal/domain/tz"
 	"github.com/hunterwilliams/familyfinance/internal/models"
 	"github.com/hunterwilliams/familyfinance/internal/service"
 )
@@ -86,6 +88,10 @@ func (r *Router) HandleText(ctx context.Context, lineUserID, chatID, text, opena
 		return r.bindMember(ctx, lineUserID, strings.TrimSpace(text[4:]))
 	}
 
+	if from, ok := parsePayCommand(text); ok {
+		return r.setPayDefault(ctx, ident, from)
+	}
+
 	now := bangkokNow()
 	cgs, _ := r.Svc.ListCaregivers(ctx)
 	refs := caregiverRefs(cgs)
@@ -97,36 +103,37 @@ func (r *Router) HandleText(ctx context.Context, lineUserID, chatID, text, opena
 	client := ai.New(openaiKey, openaiModel)
 	intent, err := client.ParseIntent(ctx, text, nannyContext(cgs))
 	if err != nil {
-		return "I could not parse that. Try: spent 200 on groceries (joint) or nanny come early tomorrow at 7am", nil
+		return "I could not parse that. Try: spent 200 on groceries or nanny come early tomorrow at 7am", nil
 	}
 
 	switch intent.Kind {
+	case "set_pay_default":
+		from := funding.NormalizePaidFrom(intent.PaidFrom)
+		if from == funding.FamilyCredit {
+			from = funding.FamilyChecking
+		}
+		if from == "" {
+			return "Say /pay family or /pay personal.", nil
+		}
+		return r.setPayDefault(ctx, ident, from)
 	case "add_expense":
 		date := intent.Date
 		if date == "" {
 			date = now.Format("2006-01-02")
 		}
+		member, _ := r.linkedMember(ctx, ident)
+		members, _ := r.Svc.ListMembers(ctx)
 		accounts, _ := r.Svc.ListAccounts(ctx)
-		accID := ""
-		if len(accounts) > 0 {
-			accID = accounts[0].ID.String()
-		}
-		draft := ExpenseDraft{
-			AmountSatang: int64(intent.AmountTHB * 100),
-			Description:  intent.Description,
-			Date:         date,
-			IsJoint:      intent.IsJoint,
-			AccountID:    accID,
-		}
+		isFamily := !intent.IsSplit
+		draft := r.expenseDraft(intent.PaidFrom, isFamily, member, accounts)
+		draft.AmountSatang = int64(intent.AmountTHB * 100)
+		draft.Description = intent.Description
+		draft.Date = date
 		_, err := r.Svc.Repo().SavePending(ctx, lineUserID, chatID, "expense", draft, time.Now().Add(15*time.Minute))
 		if err != nil {
 			return "", err
 		}
-		joint := ""
-		if draft.IsJoint {
-			joint = " (joint, no reimbursement)"
-		}
-		return fmt.Sprintf("Confirm expense: ฿%.2f — %s on %s%s?\nReply yes or no.", intent.AmountTHB, draft.Description, draft.Date, joint), nil
+		return expenseConfirmMessage(intent.AmountTHB, draft, member, members, accounts), nil
 	case "nanny_hours":
 		date := intent.Date
 		if date == "" {
@@ -178,7 +185,7 @@ func (r *Router) HandleText(ctx context.Context, lineUserID, chatID, text, opena
 		}
 		return r.queueNannyHours(ctx, lineUserID, chatID, nanny.WorkedHolidayFor(caregiverRef(*cg), d, paid))
 	case "help":
-		return "Send a receipt photo, or text like:\n- spent 350 on 7-Eleven (joint)\n- nanny come early tomorrow at 7am\n- nanny holiday tomorrow\n- nanny working tomorrow\nReply yes/no to confirm.", nil
+		return "Send a receipt photo, or text like:\n- spent 350 on 7-Eleven\n- spent 350 on 7-Eleven on SCB\n- nanny come early tomorrow at 7am\n- nanny holiday tomorrow\n- nanny working tomorrow\n- /pay family or /pay personal (your default)\nReply yes/no to confirm.", nil
 	default:
 		return "I didn't understand. Send a receipt photo or describe an expense. Reply help for examples.", nil
 	}
@@ -256,51 +263,39 @@ func (r *Router) HandleImage(ctx context.Context, lineUserID, chatID, openaiKey,
 	}
 	date := fields.Date
 	if date == "" {
-		date = time.Now().Format("2006-01-02")
+		date = tz.Today()
 	}
 	hit := namematch.MatchAll(append([]string{fields.AccountHolder}, fields.NamesVisible...), members)
+	ident, _ := r.ensureIdentity(ctx, lineUserID)
+	sender, _ := r.linkedMember(ctx, ident)
+	payer := sender
 	accounts, _ := r.Svc.ListAccounts(ctx)
-	accID := ""
-	for _, a := range accounts {
-		if hit.IsJoint || hit.MemberID == nil {
-			if a.MemberID == nil {
-				accID = a.ID.String()
+	paidFrom := ""
+	if hit.IsJoint {
+		paidFrom = funding.FamilyChecking
+		blob := strings.ToLower(fields.AccountHolder + " " + fields.Merchant)
+		if strings.Contains(blob, "ktc") || strings.Contains(blob, "credit") {
+			paidFrom = funding.FamilyCredit
+		}
+	} else if hit.MemberID != nil {
+		paidFrom = funding.Personal
+		for _, m := range members {
+			if m.ID == *hit.MemberID {
+				mm := m
+				payer = &mm
 				break
 			}
-		} else if a.MemberID != nil && *a.MemberID == *hit.MemberID {
-			accID = a.ID.String()
-			break
 		}
 	}
-	if accID == "" && len(accounts) > 0 {
-		accID = accounts[0].ID.String()
-	}
-	draft := ExpenseDraft{
-		AmountSatang: int64(fields.AmountTHB * 100),
-		Description:  fields.Merchant,
-		Date:         date,
-		IsJoint:      hit.IsJoint,
-		AccountID:    accID,
-	}
-	if hit.MemberID != nil {
-		draft.PaidByMemberID = hit.MemberID.String()
-	}
+	draft := r.expenseDraft(paidFrom, true, payer, accounts)
+	draft.AmountSatang = int64(fields.AmountTHB * 100)
+	draft.Description = fields.Merchant
+	draft.Date = date
 	_, err = r.Svc.Repo().SavePending(ctx, lineUserID, chatID, "expense", draft, time.Now().Add(15*time.Minute))
 	if err != nil {
 		return "", err
 	}
-	who := "joint"
-	if hit.MemberID != nil {
-		for _, m := range members {
-			if m.ID == *hit.MemberID {
-				who = m.Name
-				break
-			}
-		}
-	} else if !hit.IsJoint {
-		who = "unassigned"
-	}
-	return fmt.Sprintf("I read ฿%.2f at %s on %s (%s). Reply yes to save or no to cancel.", fields.AmountTHB, fields.Merchant, date, who), nil
+	return expenseConfirmMessage(fields.AmountTHB, draft, sender, members, accounts), nil
 }
 
 func (r *Router) confirm(ctx context.Context, lineUserID string) (string, error) {
@@ -330,11 +325,6 @@ func (r *Router) confirm(ctx context.Context, lineUserID string) (string, error)
 		if d.PaidByMemberID != "" {
 			if id, err := uuid.Parse(d.PaidByMemberID); err == nil {
 				paidBy = &id
-			}
-		} else if !d.IsJoint {
-			ident, _ := r.Svc.Repo().GetLineIdentity(ctx, lineUserID)
-			if ident != nil && ident.MemberID != nil {
-				paidBy = ident.MemberID
 			}
 		}
 		_, err := r.Svc.CreateTransaction(ctx, service.CreateTransactionRequest{
@@ -433,7 +423,111 @@ func (r *Router) bindMember(ctx context.Context, lineUserID, num string) (string
 	if err := r.Svc.Repo().BindLineMember(ctx, lineUserID, m.ID); err != nil {
 		return "", err
 	}
-	return "Linked to " + m.Name + ".", nil
+	return "Linked to " + m.Name + ". " + currentDefaultHint(m), nil
+}
+
+func (r *Router) setPayDefault(ctx context.Context, ident *models.LineIdentity, from string) (string, error) {
+	if ident == nil || ident.MemberID == nil {
+		return "I don't know who you are yet. Reply with /iam first.", nil
+	}
+	m, err := r.Svc.GetMember(ctx, *ident.MemberID)
+	if err != nil {
+		return "", err
+	}
+	from = funding.NormalizeDefault(from)
+	if _, err := r.Svc.UpdateMember(ctx, m.ID, m.Name, m.NameTh, from); err != nil {
+		return "", err
+	}
+	return defaultPayMessage(from), nil
+}
+
+func (r *Router) linkedMember(ctx context.Context, ident *models.LineIdentity) (*models.Member, error) {
+	if ident == nil || ident.MemberID == nil {
+		return nil, nil
+	}
+	m, err := r.Svc.GetMember(ctx, *ident.MemberID)
+	if err != nil {
+		return nil, err
+	}
+	return &m, nil
+}
+
+func (r *Router) expenseDraft(paidFrom string, isFamily bool, member *models.Member, accounts []models.Account) ExpenseDraft {
+	checking, credit := service.FamilyAccounts(accounts)
+	accts := funding.Accounts{}
+	if checking != nil {
+		id := checking.ID
+		accts.Checking = &id
+	}
+	if credit != nil {
+		id := credit.ID
+		accts.Credit = &id
+	}
+	var memberID *uuid.UUID
+	def := funding.Personal
+	if member != nil {
+		memberID = &member.ID
+		def = member.DefaultPaidFrom
+	}
+	res := funding.ResolveFunding(paidFrom, def, memberID, accts)
+	d := ExpenseDraft{IsJoint: isFamily}
+	if !isFamily {
+		d.IsJoint = false
+		if memberID != nil {
+			d.PaidByMemberID = memberID.String()
+		}
+		return d
+	}
+	if res.PaidByMemberID != nil {
+		d.PaidByMemberID = res.PaidByMemberID.String()
+	}
+	if res.AccountID != nil {
+		d.AccountID = res.AccountID.String()
+	}
+	return d
+}
+
+func expenseConfirmMessage(amount float64, d ExpenseDraft, sender *models.Member, members []models.Member, accounts []models.Account) string {
+	if !d.IsJoint {
+		return fmt.Sprintf("Confirm split expense: ฿%.2f — %s on %s (split between members)?\nReply yes or no.", amount, d.Description, d.Date)
+	}
+	if d.PaidByMemberID != "" {
+		payer := memberByID(members, d.PaidByMemberID)
+		name := "someone"
+		you := false
+		if payer != nil {
+			name = payer.Name
+			if sender != nil && payer.ID == sender.ID {
+				you = true
+			}
+		} else if sender != nil && sender.ID.String() == d.PaidByMemberID {
+			name = sender.Name
+			you = true
+		}
+		if you {
+			return fmt.Sprintf("Confirm expense: ฿%.2f — %s on %s — family, you paid (SCB will owe you).\nReply yes or no.", amount, d.Description, d.Date)
+		}
+		return fmt.Sprintf("Confirm expense: ฿%.2f — %s on %s — family, %s paid (SCB will owe %s).\nReply yes or no.", amount, d.Description, d.Date, name, name)
+	}
+	fund := "family checking"
+	if d.AccountID != "" {
+		for _, a := range accounts {
+			if a.ID.String() == d.AccountID && a.Type == models.AccountJointCredit {
+				fund = "family credit (KTC)"
+				break
+			}
+		}
+	}
+	return fmt.Sprintf("Confirm expense: ฿%.2f — %s on %s — paid from %s (no reimbursement).\nReply yes or no.", amount, d.Description, d.Date, fund)
+}
+
+func memberByID(members []models.Member, id string) *models.Member {
+	for i := range members {
+		if members[i].ID.String() == id {
+			return &members[i]
+		}
+	}
+	return nil
 }
 
 func caregiverRef(c models.Caregiver) nanny.Ref {
@@ -514,11 +608,7 @@ func derefTime(p *string) string {
 }
 
 func bangkokNow() time.Time {
-	loc, err := time.LoadLocation("Asia/Bangkok")
-	if err != nil {
-		return time.Now()
-	}
-	return time.Now().In(loc)
+	return tz.Now()
 }
 
 func isConfirm(s string) bool {

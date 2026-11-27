@@ -96,6 +96,8 @@ type Intent struct {
 	AmountTHB   float64 `json:"amount_thb"`
 	Description string  `json:"description"`
 	IsJoint     bool    `json:"is_joint"`
+	IsSplit     bool    `json:"is_split"`
+	PaidFrom    string  `json:"paid_from"`
 	Date        string  `json:"date"`
 	Caregiver   string  `json:"caregiver"`
 	StartTime   string  `json:"start_time"`
@@ -113,11 +115,15 @@ type ReceiptFields struct {
 
 func (c *Client) ParseIntent(ctx context.Context, text string, extraContext string) (Intent, error) {
 	prompt := `You extract household finance intents from English messages.
+Every expense is a family household expense unless they explicitly ask to split the bill between people.
 Return JSON only with fields:
-kind: one of add_expense, nanny_hours, nanny_holiday, nanny_worked_holiday, confirm, cancel, help, other
+kind: one of add_expense, set_pay_default, nanny_hours, nanny_holiday, nanny_worked_holiday, confirm, cancel, help, other
 amount_thb: number
 description: string
-is_joint: boolean (true if paid from joint account / no reimbursement)
+is_split: true only if they want to split between members (owes me half, 50/50, her share). otherwise false
+is_joint: true unless is_split is true
+paid_from: empty to use the sender's saved default; or family_checking (joint/family/SCB family account); family_credit (KTC / family credit); personal (I paid / my card)
+For set_pay_default: paid_from must be family_checking or personal (their new default for future expenses)
 date: YYYY-MM-DD if mentioned (tomorrow/tmrw = next calendar day in Asia/Bangkok) else empty
 caregiver: nanny name if nanny hours; use the known name when the message says nanny
 start_time, end_time: HH:MM 24h

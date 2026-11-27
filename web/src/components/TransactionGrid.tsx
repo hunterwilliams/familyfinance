@@ -10,10 +10,13 @@ import {
   satangToTHB,
   thbToSatang,
   type Account,
+  type AuthUser,
   type Category,
   type Member,
   type Transaction,
 } from '../api';
+import { bangkokDate } from '../dates';
+import { defaultPaidByKey } from '../paidBy';
 
 ModuleRegistry.registerModules([AllCommunityModule]);
 
@@ -25,9 +28,10 @@ interface Props {
   members: Member[];
   accounts: Account[];
   categories: Category[];
+  me: AuthUser | null;
 }
 
-export default function TransactionGrid({ members, accounts, categories }: Props) {
+export default function TransactionGrid({ members, accounts, categories, me }: Props) {
   const safeMembers = members ?? [];
   const safeAccounts = accounts ?? [];
   const safeCategories = categories ?? [];
@@ -48,11 +52,19 @@ export default function TransactionGrid({ members, accounts, categories }: Props
     try {
       const txns = await api.getTransactions();
       setRows(
-        txns.map((t) => ({
-          ...t,
-          transaction_date: t.transaction_date.slice(0, 10),
-          amount_thb: satangToTHB(t.amount_satang),
-        })),
+        txns.map((t) => {
+          const acc = safeAccounts.find((a) => a.id === t.account_id);
+          let paidKey = t.paid_by_member_id || '';
+          if (t.is_joint && !t.paid_by_member_id) {
+            paidKey = acc?.type === 'joint_credit' ? 'family_credit' : 'family_checking';
+          }
+          return {
+            ...t,
+            paid_by_member_id: paidKey,
+            transaction_date: t.transaction_date.slice(0, 10),
+            amount_thb: satangToTHB(t.amount_satang),
+          };
+        }),
       );
       setPending(new Map());
     } catch (e) {
@@ -60,7 +72,7 @@ export default function TransactionGrid({ members, accounts, categories }: Props
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [safeAccounts]);
 
   useEffect(() => {
     load();
@@ -83,11 +95,19 @@ export default function TransactionGrid({ members, accounts, categories }: Props
         editable: true,
         width: 130,
         cellEditor: 'agSelectCellEditor',
-        cellEditorParams: { values: ['joint', ...safeMembers.map((m) => m.id)] },
+        cellEditorParams: { values: ['family_checking', 'family_credit', ...safeMembers.map((m) => m.id)] },
         valueFormatter: (p) => {
           const row = p.data;
-          if (row?.is_joint || p.value === 'joint') return 'Joint';
-          return memberMap[p.value] || p.value;
+          const v = p.value as string | undefined;
+          if (v === 'family_checking') return 'Family · SCB';
+          if (v === 'family_credit') return 'Family · KTC';
+          if (row?.is_joint && !row.paid_by_member_id) {
+            const acc = safeAccounts.find((a) => a.id === row.account_id);
+            if (acc?.type === 'joint_credit') return 'Family · KTC';
+            return 'Family · SCB';
+          }
+          if (row?.is_joint && v) return `Family · ${memberMap[v] || v}`;
+          return memberMap[v || ''] || v || '';
         },
       },
       {
@@ -126,16 +146,25 @@ export default function TransactionGrid({ members, accounts, categories }: Props
     if (pending.size === 0) return;
     setError('');
     try {
+      const checking = safeAccounts.find((a) => a.type === 'joint_checking');
+      const credit = safeAccounts.find((a) => a.type === 'joint_credit');
       const updates = Array.from(pending.entries()).map(([id, row]) => {
-        const joint = row.paid_by_member_id === 'joint' || row.is_joint;
+        const key = row.paid_by_member_id;
+        const familyChecking = key === 'family_checking' || key === 'joint';
+        const familyCredit = key === 'family_credit';
+        const familyAccount = familyChecking || familyCredit;
+        const isFamily = familyAccount || row.is_joint !== false;
+        let accountId = row.account_id || null;
+        if (familyChecking) accountId = checking?.id || null;
+        if (familyCredit) accountId = credit?.id || null;
         return {
           id,
           transaction_date: row.transaction_date,
           description: row.description,
           amount_satang: row.amount_thb != null ? thbToSatang(row.amount_thb) : undefined,
-          paid_by_member_id: joint ? null : row.paid_by_member_id,
-          is_joint: joint,
-          account_id: row.account_id || null,
+          paid_by_member_id: familyAccount ? null : row.paid_by_member_id,
+          is_joint: isFamily,
+          account_id: accountId,
           category_id: row.category_id || null,
         };
       });
@@ -151,11 +180,14 @@ export default function TransactionGrid({ members, accounts, categories }: Props
     if (safeMembers.length === 0) return;
     setError('');
     try {
-      const today = new Date().toISOString().slice(0, 10);
+      const today = bangkokDate();
+      const key = defaultPaidByKey(me, safeMembers);
+      const checking = safeAccounts.find((a) => a.type === 'joint_checking');
+      const familyAccount = key === 'family_checking' || key === 'family_credit';
       await api.createTransaction({
-        account_id: null,
-        paid_by_member_id: safeMembers[0].id,
-        is_joint: false,
+        account_id: key === 'family_checking' ? checking?.id || null : null,
+        paid_by_member_id: familyAccount ? null : key,
+        is_joint: true,
         transaction_date: today,
         description: 'New expense',
         amount_satang: 0,

@@ -316,6 +316,7 @@ main {
   cursor: not-allowed;
 }
 .member-names { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+.member-names label:nth-child(3) { grid-column: 1 / -1; }
 @media (max-width: 640px) {
   .member-names { grid-template-columns: 1fr; }
 }

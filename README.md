@@ -75,7 +75,7 @@ Set this in the LINE Official Account / Messaging API console.
 
 Env: `LINE_CHANNEL_SECRET`, `LINE_CHANNEL_ACCESS_TOKEN`, `OPENAI_API_KEY`.
 
-In a **group**, the bot can bind on join (`/bind`). Unmapped users reply `/iam 1` or `/iam 2`. Send a receipt photo or text such as `spent 350 on 7-Eleven (joint)` then reply `yes` to confirm.
+In a **group**, the bot can bind on join (`/bind`). Unmapped users reply `/iam 1` or `/iam 2`. Send a receipt photo or text such as `spent 350 on 7-Eleven` then reply `yes` to confirm. `/pay family` or `/pay personal` sets your default funding (family checking vs you paid).
 
 ## API
 
@@ -85,7 +85,7 @@ In a **group**, the bot can bind on join (`/bind`). Unmapped users reply `/iam 1
 |----------|-------------|
 | `GET /transactions` | List transactions with splits |
 | `PATCH /transactions/bulk` | Spreadsheet bulk save |
-| `POST /transactions` | Create (`is_joint` skips reimbursement) |
+| `POST /transactions` | Create (`is_joint` = family expense; personal `paid_by_member_id` means SCB owes that member) |
 | `POST /receipts/parse` | OpenAI vision draft (confirm in UI) |
 | `GET /reports/settlement?month=2026-07` | Who owes whom |
 | `GET /reports/effective-balance` | SCB effective balance |

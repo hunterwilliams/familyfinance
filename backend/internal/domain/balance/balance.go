@@ -6,13 +6,13 @@ import "github.com/hunterwilliams/familyfinance/internal/domain/money"
 type Input struct {
 	LatestSnapshot        money.Satang
 	PendingCCCharges      money.Satang
-	UnreimbursedPersonal  money.Satang
-	SettlementsSince      money.Satang
+	OutstandingClaims     money.Satang
+	PayoutsSinceSnapshot  money.Satang
 }
 
-// EffectiveCheckingBalance estimates actual usable joint checking balance.
+// EffectiveCheckingBalance estimates usable joint checking after CC and money still owed to members.
 func EffectiveCheckingBalance(in Input) money.Satang {
-	return in.LatestSnapshot - in.PendingCCCharges - in.UnreimbursedPersonal + in.SettlementsSince
+	return in.LatestSnapshot - in.PendingCCCharges - in.OutstandingClaims - in.PayoutsSinceSnapshot
 }
 
 // Reconciliation compares snapshot to ledger-derived balance.
