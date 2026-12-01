@@ -78,3 +78,17 @@ func TestBulkUpdateValidation(t *testing.T) {
 	r.ServeHTTP(w, req)
 	assert.Equal(t, http.StatusOK, w.Code)
 }
+
+func TestCreateContributionRequiresFields(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	h := handler.New(nil, config.Config{SkipAuth: true})
+	h.Register(r)
+
+	body := bytes.NewBufferString(`{"kind":"cash"}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/contributions", body)
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+}

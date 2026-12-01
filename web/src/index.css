@@ -173,6 +173,36 @@ main {
   border-bottom: 1px solid #f3f4f6;
 }
 
+.contrib-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  margin-bottom: 1rem;
+}
+.contrib-table th,
+.contrib-table td {
+  text-align: left;
+  padding: 0.55rem 0.6rem;
+  border-bottom: 1px solid #f3f4f6;
+  vertical-align: top;
+}
+.contrib-table th {
+  font-size: 0.75rem;
+  color: #6b7280;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.contrib-table tr.contrib-row-active td {
+  background: #eef2ff;
+}
+.contrib-table input[type="number"] {
+  width: 7.5rem;
+  padding: 0.3rem 0.45rem;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  font-size: 0.875rem;
+}
+
 .debt-list button.secondary {
   padding: 0.25rem 0.55rem;
   background: #fff;

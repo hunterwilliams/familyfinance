@@ -7,6 +7,7 @@ import NannyPanel from './components/NannyPanel';
 import ListsPanel from './components/ListsPanel';
 import PantryPanel from './components/PantryPanel';
 import SettingsPanel from './components/SettingsPanel';
+import ContributionsPanel from './components/ContributionsPanel';
 import Login from './components/Login';
 import {
   api,
@@ -20,7 +21,7 @@ import {
   type Member,
 } from './api';
 
-type Tab = 'transactions' | 'settlement' | 'balance' | 'goals' | 'nanny' | 'lists' | 'pantry' | 'settings';
+type Tab = 'transactions' | 'settlement' | 'contributions' | 'balance' | 'goals' | 'nanny' | 'lists' | 'pantry' | 'settings';
 
 export default function App() {
   const [ready, setReady] = useState(false);
@@ -101,7 +102,7 @@ export default function App() {
       <header className="app-header">
         <h1>Family Finance</h1>
         <nav className="tabs">
-          {(['transactions', 'settlement', 'balance', 'goals', 'nanny', 'lists', 'pantry', 'settings'] as Tab[]).map((t) => (
+          {(['transactions', 'settlement', 'contributions', 'balance', 'goals', 'nanny', 'lists', 'pantry', 'settings'] as Tab[]).map((t) => (
             <button key={t} type="button" className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>
               {t.charAt(0).toUpperCase() + t.slice(1)}
             </button>
@@ -137,6 +138,9 @@ export default function App() {
           />
         )}
         {tab === 'settlement' && <SettlementDashboard members={members} accounts={accounts} />}
+        {tab === 'contributions' && (
+          <ContributionsPanel members={members} accounts={accounts} />
+        )}
         {tab === 'balance' && <ReconciliationPanel accounts={accounts} />}
         {tab === 'goals' && <SavingsGoalsPanel />}
         {tab === 'nanny' && <NannyPanel />}

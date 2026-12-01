@@ -117,7 +117,7 @@ func (c *Client) ParseIntent(ctx context.Context, text string, extraContext stri
 	prompt := `You extract household finance intents from English messages.
 Every expense is a family household expense unless they explicitly ask to split the bill between people.
 Return JSON only with fields:
-kind: one of add_expense, set_pay_default, nanny_hours, nanny_holiday, nanny_worked_holiday, confirm, cancel, help, other
+kind: one of add_expense, set_pay_default, contribute, nanny_hours, nanny_holiday, nanny_worked_holiday, confirm, cancel, help, other
 amount_thb: number
 description: string
 is_split: true only if they want to split between members (owes me half, 50/50, her share). otherwise false
@@ -128,6 +128,8 @@ date: YYYY-MM-DD if mentioned (tomorrow/tmrw = next calendar day in Asia/Bangkok
 caregiver: nanny name if nanny hours; use the known name when the message says nanny
 start_time, end_time: HH:MM 24h
 hours: number if mentioned
+
+For contribute: they paid their household contribution. amount_thb is the amount. paid_from personal or debt/credit → treat as paid via debt (set paid_from to personal); family/cash/SCB → family_checking. date YYYY-MM-DD if a month is mentioned, else empty (current month).
 
 For nanny_hours extra pay only (not the usual shift):
 - come early at a time: start_time = arrival, leave end_time empty

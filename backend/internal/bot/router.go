@@ -91,6 +91,9 @@ func (r *Router) HandleText(ctx context.Context, lineUserID, chatID, text, opena
 	if from, ok := parsePayCommand(text); ok {
 		return r.setPayDefault(ctx, ident, from)
 	}
+	if cmd, ok := parseContributeCommand(text); ok {
+		return r.handleContribute(ctx, ident, lineUserID, chatID, cmd)
+	}
 
 	now := bangkokNow()
 	cgs, _ := r.Svc.ListCaregivers(ctx)
@@ -134,6 +137,22 @@ func (r *Router) HandleText(ctx context.Context, lineUserID, chatID, text, opena
 			return "", err
 		}
 		return expenseConfirmMessage(intent.AmountTHB, draft, member, members, accounts), nil
+	case "contribute":
+		cmd := contribAction{AmountTHB: intent.AmountTHB, Kind: models.ContributionKindCash}
+		if funding.NormalizePaidFrom(intent.PaidFrom) == funding.Personal {
+			cmd.Kind = models.ContributionKindDebt
+		}
+		if intent.Date != "" {
+			if t, err := time.Parse("2006-01-02", intent.Date); err == nil {
+				cmd.Month = t.Format("2006-01")
+			} else if _, err := time.Parse("2006-01", intent.Date); err == nil {
+				cmd.Month = intent.Date
+			}
+		}
+		if cmd.AmountTHB <= 0 {
+			cmd = contribAction{Status: true}
+		}
+		return r.handleContribute(ctx, ident, lineUserID, chatID, cmd)
 	case "nanny_hours":
 		date := intent.Date
 		if date == "" {
@@ -185,7 +204,7 @@ func (r *Router) HandleText(ctx context.Context, lineUserID, chatID, text, opena
 		}
 		return r.queueNannyHours(ctx, lineUserID, chatID, nanny.WorkedHolidayFor(caregiverRef(*cg), d, paid))
 	case "help":
-		return "Send a receipt photo, or text like:\n- spent 350 on 7-Eleven\n- spent 350 on 7-Eleven on SCB\n- nanny come early tomorrow at 7am\n- nanny holiday tomorrow\n- nanny working tomorrow\n- /pay family or /pay personal (your default)\nReply yes/no to confirm.", nil
+		return "Send a receipt photo, or text like:\n- spent 350 on 7-Eleven\n- spent 350 on 7-Eleven on SCB\n- nanny come early tomorrow at 7am\n- nanny holiday tomorrow\n- nanny working tomorrow\n- /pay family or /pay personal (your default)\n- /contrib 5000 (cash this month)\n- /contrib debt 5000\n- /due (what you still owe)\nReply yes/no to confirm.", nil
 	default:
 		return "I didn't understand. Send a receipt photo or describe an expense. Reply help for examples.", nil
 	}
@@ -386,6 +405,8 @@ func (r *Router) confirm(ctx context.Context, lineUserID string) (string, error)
 			return "Worked holiday saved as extra pay.", nil
 		}
 		return "Hours saved.", nil
+	case "contribution":
+		return r.confirmContribution(ctx, payload)
 	default:
 		return "Unknown confirmation.", nil
 	}
@@ -435,7 +456,7 @@ func (r *Router) setPayDefault(ctx context.Context, ident *models.LineIdentity, 
 		return "", err
 	}
 	from = funding.NormalizeDefault(from)
-	if _, err := r.Svc.UpdateMember(ctx, m.ID, m.Name, m.NameTh, from); err != nil {
+	if _, err := r.Svc.UpdateMember(ctx, m.ID, m.Name, m.NameTh, from, nil, false); err != nil {
 		return "", err
 	}
 	return defaultPayMessage(from), nil

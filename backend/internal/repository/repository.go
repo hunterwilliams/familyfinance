@@ -24,34 +24,50 @@ func (r *Repository) Ping(ctx context.Context) error {
 	return r.pool.Ping(ctx)
 }
 
-func (r *Repository) GetOrCreateDefaultHousehold(ctx context.Context) (models.Household, error) {
+func scanHousehold(row pgx.Row) (models.Household, error) {
 	var h models.Household
 	var partsJSON []byte
-	err := r.pool.QueryRow(ctx, `
-		SELECT id, name, default_split_parts, created_at
+	err := row.Scan(
+		&h.ID, &h.Name, &partsJSON,
+		&h.DefaultMonthlyContributionSatang, &h.ContributionStartMonth, &h.CreatedAt,
+	)
+	if err != nil {
+		return h, err
+	}
+	_ = json.Unmarshal(partsJSON, &h.DefaultSplitParts)
+	return h, nil
+}
+
+func (r *Repository) GetOrCreateDefaultHousehold(ctx context.Context) (models.Household, error) {
+	h, err := scanHousehold(r.pool.QueryRow(ctx, `
+		SELECT id, name, default_split_parts, default_monthly_contribution_satang, contribution_start_month, created_at
 		FROM households ORDER BY created_at LIMIT 1
-	`).Scan(&h.ID, &h.Name, &partsJSON, &h.CreatedAt)
+	`))
 	if err == nil {
-		_ = json.Unmarshal(partsJSON, &h.DefaultSplitParts)
 		return h, nil
 	}
 	if err != pgx.ErrNoRows {
 		return h, err
 	}
-	err = r.pool.QueryRow(ctx, `
+	return scanHousehold(r.pool.QueryRow(ctx, `
 		INSERT INTO households (name, default_split_parts)
 		VALUES ('Family', '[1,1]'::jsonb)
-		RETURNING id, name, default_split_parts, created_at
-	`).Scan(&h.ID, &h.Name, &partsJSON, &h.CreatedAt)
-	if err == nil {
-		_ = json.Unmarshal(partsJSON, &h.DefaultSplitParts)
-	}
-	return h, err
+		RETURNING id, name, default_split_parts, default_monthly_contribution_satang, contribution_start_month, created_at
+	`))
+}
+
+func (r *Repository) UpdateHouseholdContributions(ctx context.Context, householdID uuid.UUID, defaultSatang int64, startMonth *time.Time) (models.Household, error) {
+	return scanHousehold(r.pool.QueryRow(ctx, `
+		UPDATE households
+		SET default_monthly_contribution_satang = $2, contribution_start_month = $3
+		WHERE id = $1
+		RETURNING id, name, default_split_parts, default_monthly_contribution_satang, contribution_start_month, created_at
+	`, householdID, defaultSatang, startMonth))
 }
 
 func (r *Repository) ListMembers(ctx context.Context, householdID uuid.UUID) ([]models.Member, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT id, household_id, name, COALESCE(name_th, ''), COALESCE(default_paid_from, 'personal'), created_at FROM members
+		SELECT id, household_id, name, COALESCE(name_th, ''), COALESCE(default_paid_from, 'personal'), monthly_contribution_satang, created_at FROM members
 		WHERE household_id = $1 ORDER BY created_at, name
 	`, householdID)
 	if err != nil {
@@ -61,7 +77,7 @@ func (r *Repository) ListMembers(ctx context.Context, householdID uuid.UUID) ([]
 	var out = make([]models.Member, 0)
 	for rows.Next() {
 		var m models.Member
-		if err := rows.Scan(&m.ID, &m.HouseholdID, &m.Name, &m.NameTh, &m.DefaultPaidFrom, &m.CreatedAt); err != nil {
+		if err := rows.Scan(&m.ID, &m.HouseholdID, &m.Name, &m.NameTh, &m.DefaultPaidFrom, &m.MonthlyContributionSatang, &m.CreatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
@@ -71,13 +87,13 @@ func (r *Repository) ListMembers(ctx context.Context, householdID uuid.UUID) ([]
 
 func scanMember(row pgx.Row) (models.Member, error) {
 	var m models.Member
-	err := row.Scan(&m.ID, &m.HouseholdID, &m.Name, &m.NameTh, &m.DefaultPaidFrom, &m.CreatedAt)
+	err := row.Scan(&m.ID, &m.HouseholdID, &m.Name, &m.NameTh, &m.DefaultPaidFrom, &m.MonthlyContributionSatang, &m.CreatedAt)
 	return m, err
 }
 
 func (r *Repository) GetMember(ctx context.Context, householdID, id uuid.UUID) (models.Member, error) {
 	row := r.pool.QueryRow(ctx, `
-		SELECT id, household_id, name, COALESCE(name_th, ''), COALESCE(default_paid_from, 'personal'), created_at
+		SELECT id, household_id, name, COALESCE(name_th, ''), COALESCE(default_paid_from, 'personal'), monthly_contribution_satang, created_at
 		FROM members WHERE household_id = $1 AND id = $2
 	`, householdID, id)
 	return scanMember(row)
@@ -86,18 +102,28 @@ func (r *Repository) GetMember(ctx context.Context, householdID, id uuid.UUID) (
 func (r *Repository) CreateMember(ctx context.Context, householdID uuid.UUID, name string) (models.Member, error) {
 	row := r.pool.QueryRow(ctx, `
 		INSERT INTO members (household_id, name) VALUES ($1, $2)
-		RETURNING id, household_id, name, COALESCE(name_th, ''), COALESCE(default_paid_from, 'personal'), created_at
+		RETURNING id, household_id, name, COALESCE(name_th, ''), COALESCE(default_paid_from, 'personal'), monthly_contribution_satang, created_at
 	`, householdID, name)
 	return scanMember(row)
 }
 
-func (r *Repository) UpdateMember(ctx context.Context, householdID, id uuid.UUID, name, nameTh, defaultPaidFrom string) (models.Member, error) {
+func (r *Repository) UpdateMember(ctx context.Context, householdID, id uuid.UUID, name, nameTh, defaultPaidFrom string, monthly *int64, setMonthly bool) (models.Member, error) {
 	row := r.pool.QueryRow(ctx, `
-		UPDATE members SET name = $3, name_th = $4, default_paid_from = $5
+		UPDATE members SET name = $3, name_th = $4, default_paid_from = $5,
+			monthly_contribution_satang = CASE WHEN $6 THEN $7 ELSE monthly_contribution_satang END
 		WHERE id = $1 AND household_id = $2
-		RETURNING id, household_id, name, COALESCE(name_th, ''), COALESCE(default_paid_from, 'personal'), created_at
-	`, id, householdID, name, nameTh, defaultPaidFrom)
+		RETURNING id, household_id, name, COALESCE(name_th, ''), COALESCE(default_paid_from, 'personal'), monthly_contribution_satang, created_at
+	`, id, householdID, name, nameTh, defaultPaidFrom, setMonthly, monthly)
 	return scanMember(row)
+}
+
+func (r *Repository) GetAccount(ctx context.Context, householdID, id uuid.UUID) (models.Account, error) {
+	var a models.Account
+	err := r.pool.QueryRow(ctx, `
+		SELECT id, household_id, member_id, name, type, COALESCE(institution, ''), created_at
+		FROM accounts WHERE household_id = $1 AND id = $2
+	`, householdID, id).Scan(&a.ID, &a.HouseholdID, &a.MemberID, &a.Name, &a.Type, &a.Institution, &a.CreatedAt)
+	return a, err
 }
 
 func (r *Repository) ListAccounts(ctx context.Context, householdID uuid.UUID) ([]models.Account, error) {
@@ -570,12 +596,12 @@ func (r *Repository) SeedDefaults(ctx context.Context, householdID uuid.UUID) er
 		memberIDs = append(memberIDs, m.ID)
 	}
 	if len(memberIDs) >= 1 {
-		if _, err := r.UpdateMember(ctx, householdID, memberIDs[0], "Member 1", "", models.PaidFromFamilyChecking); err != nil {
+		if _, err := r.UpdateMember(ctx, householdID, memberIDs[0], "Member 1", "", models.PaidFromFamilyChecking, nil, false); err != nil {
 			return err
 		}
 	}
 	if len(memberIDs) >= 2 {
-		if _, err := r.UpdateMember(ctx, householdID, memberIDs[1], "Member 2", "", models.PaidFromPersonal); err != nil {
+		if _, err := r.UpdateMember(ctx, householdID, memberIDs[1], "Member 2", "", models.PaidFromPersonal, nil, false); err != nil {
 			return err
 		}
 	}
@@ -605,4 +631,97 @@ func ParseMonth(s string) (time.Time, error) {
 		return time.Time{}, fmt.Errorf("invalid month format, use YYYY-MM: %w", err)
 	}
 	return t, nil
+}
+
+func scanContribution(row pgx.Row) (models.Contribution, error) {
+	var c models.Contribution
+	err := row.Scan(&c.ID, &c.HouseholdID, &c.MemberID, &c.AccountID, &c.Kind, &c.ContributionMonth, &c.AmountSatang, &c.Note, &c.CreatedAt)
+	return c, err
+}
+
+func (r *Repository) ListContributions(ctx context.Context, householdID uuid.UUID) ([]models.Contribution, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT id, household_id, member_id, account_id, kind, contribution_month, amount_satang, COALESCE(note, ''), created_at
+		FROM contributions WHERE household_id = $1
+		ORDER BY contribution_month DESC, created_at DESC
+	`, householdID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]models.Contribution, 0)
+	for rows.Next() {
+		var c models.Contribution
+		if err := rows.Scan(&c.ID, &c.HouseholdID, &c.MemberID, &c.AccountID, &c.Kind, &c.ContributionMonth, &c.AmountSatang, &c.Note, &c.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+func (r *Repository) CreateContribution(ctx context.Context, c models.Contribution) (models.Contribution, error) {
+	return scanContribution(r.pool.QueryRow(ctx, `
+		INSERT INTO contributions (household_id, member_id, account_id, kind, contribution_month, amount_satang, note)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		RETURNING id, household_id, member_id, account_id, kind, contribution_month, amount_satang, COALESCE(note, ''), created_at
+	`, c.HouseholdID, c.MemberID, c.AccountID, c.Kind, c.ContributionMonth, c.AmountSatang, c.Note))
+}
+
+func (r *Repository) ListContributionTargets(ctx context.Context, householdID uuid.UUID) ([]models.ContributionTarget, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT household_id, member_id, contribution_month, amount_satang
+		FROM contribution_targets WHERE household_id = $1
+	`, householdID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]models.ContributionTarget, 0)
+	for rows.Next() {
+		var t models.ContributionTarget
+		if err := rows.Scan(&t.HouseholdID, &t.MemberID, &t.ContributionMonth, &t.AmountSatang); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+func (r *Repository) UpsertContributionTarget(ctx context.Context, t models.ContributionTarget) (models.ContributionTarget, error) {
+	err := r.pool.QueryRow(ctx, `
+		INSERT INTO contribution_targets (household_id, member_id, contribution_month, amount_satang)
+		VALUES ($1, $2, $3, $4)
+		ON CONFLICT (household_id, member_id, contribution_month)
+		DO UPDATE SET amount_satang = EXCLUDED.amount_satang
+		RETURNING household_id, member_id, contribution_month, amount_satang
+	`, t.HouseholdID, t.MemberID, t.ContributionMonth, t.AmountSatang).Scan(
+		&t.HouseholdID, &t.MemberID, &t.ContributionMonth, &t.AmountSatang,
+	)
+	return t, err
+}
+
+func (r *Repository) DeleteContributionTarget(ctx context.Context, householdID, memberID uuid.UUID, month time.Time) error {
+	tag, err := r.pool.Exec(ctx, `
+		DELETE FROM contribution_targets
+		WHERE household_id = $1 AND member_id = $2 AND contribution_month = $3
+	`, householdID, memberID, month)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return pgx.ErrNoRows
+	}
+	return nil
+}
+
+func (r *Repository) DeleteContribution(ctx context.Context, householdID, id uuid.UUID) error {
+	tag, err := r.pool.Exec(ctx, `DELETE FROM contributions WHERE household_id = $1 AND id = $2`, householdID, id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return pgx.ErrNoRows
+	}
+	return nil
 }

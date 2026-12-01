@@ -75,6 +75,7 @@ export interface Member {
   name: string;
   name_th?: string;
   default_paid_from?: string;
+  monthly_contribution_satang?: number | null;
 }
 
 export interface Account {
@@ -128,6 +129,54 @@ export interface SettlementReport {
   family_claims: Array<{ member_id: string; paid: number; repaid: number; outstanding: number }>;
   positions: Record<string, { member_id: string; paid: number; fair_share: number; net: number }>;
   debts: Array<{ from_member_id: string; to_member_id: string; amount: number }>;
+}
+
+export interface ContributionMember {
+  member_id: string;
+  desired_satang: number;
+  fallback_satang: number;
+  uses_month_target: boolean;
+  uses_default: boolean;
+  cash_satang: number;
+  debt_satang: number;
+  applied_credit_satang: number;
+  outstanding_satang: number;
+  overpaid_satang: number;
+  overall_cash: number;
+  overall_debt: number;
+  overall_desired: number;
+  overall_outstanding: number;
+}
+
+export interface ContributionMonthSummary {
+  month: string;
+  desired_satang: number;
+  cash_satang: number;
+  debt_satang: number;
+  outstanding_satang: number;
+}
+
+export interface ContributionLine {
+  id: string;
+  member_id: string;
+  kind: string;
+  amount_satang: number;
+  account_id?: string;
+  note?: string;
+  contribution_month: string;
+}
+
+export interface ContributionReport {
+  month: string;
+  start_month: string;
+  default_monthly_contribution_satang: number;
+  overall_cash: number;
+  overall_debt: number;
+  overall_desired: number;
+  overall_outstanding: number;
+  members: ContributionMember[];
+  history: ContributionMonthSummary[];
+  lines: ContributionLine[];
 }
 
 export interface EffectiveBalanceReport {
@@ -216,7 +265,12 @@ export const api = {
   linkMember: (member_id: string) =>
     request<{ token: string }>('/api/v1/auth/link-member', { method: 'POST', body: JSON.stringify({ member_id }) }),
   getMembers: () => requestList<Member>('/api/v1/members'),
-  updateMember: (id: string, body: { name: string; name_th?: string; default_paid_from?: string }) =>
+  updateMember: (id: string, body: {
+    name: string;
+    name_th?: string;
+    default_paid_from?: string;
+    monthly_contribution_satang?: number | null;
+  }) =>
     request<Member>(`/api/v1/members/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   getAccounts: () => requestList<Account>('/api/v1/accounts'),
   createAccount: (body: { name: string; type?: string; institution?: string; member_id?: string }) =>
@@ -241,6 +295,31 @@ export const api = {
   },
   createBalanceSnapshot: (body: { account_id: string; snapshot_date: string; balance_satang: number; note?: string }) =>
     request('/api/v1/balance-snapshots', { method: 'POST', body: JSON.stringify(body) }),
+  getContributionReport: (month: string) =>
+    request<ContributionReport>(`/api/v1/reports/contributions?month=${month}`).then((r) => ({
+      ...r,
+      members: r.members ?? [],
+      lines: r.lines ?? [],
+      history: r.history ?? [],
+      start_month: r.start_month ?? '',
+    })),
+  patchContributionSettings: (body: { default_monthly_contribution_satang: number; start_month?: string }) =>
+    request<{ default_monthly_contribution_satang: number; start_month: string }>(
+      '/api/v1/settings/contributions',
+      { method: 'PATCH', body: JSON.stringify(body) },
+    ),
+  putContributionTarget: (body: { member_id: string; contribution_month: string; amount_satang: number | null }) =>
+    request<void>('/api/v1/contribution-targets', { method: 'PUT', body: JSON.stringify(body) }),
+  createContribution: (body: {
+    member_id: string;
+    amount_satang: number;
+    contribution_month: string;
+    kind?: string;
+    account_id?: string;
+    note?: string;
+  }) => request<ContributionLine>('/api/v1/contributions', { method: 'POST', body: JSON.stringify(body) }),
+  deleteContribution: (id: string) =>
+    request<void>(`/api/v1/contributions/${id}`, { method: 'DELETE' }),
   createSettlement: (body: {
     kind?: string;
     from_member_id?: string;

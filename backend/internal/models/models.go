@@ -7,10 +7,12 @@ import (
 )
 
 type Household struct {
-	ID                uuid.UUID `json:"id"`
-	Name              string    `json:"name"`
-	DefaultSplitParts []int     `json:"default_split_parts"`
-	CreatedAt         time.Time `json:"created_at"`
+	ID                               uuid.UUID  `json:"id"`
+	Name                             string     `json:"name"`
+	DefaultSplitParts                []int      `json:"default_split_parts"`
+	DefaultMonthlyContributionSatang int64      `json:"default_monthly_contribution_satang"`
+	ContributionStartMonth           *time.Time `json:"contribution_start_month,omitempty"`
+	CreatedAt                        time.Time  `json:"created_at"`
 }
 
 const (
@@ -19,15 +21,19 @@ const (
 
 	SettlementMemberTransfer  = "member_transfer"
 	SettlementHouseholdPayout = "household_payout"
+
+	ContributionKindCash = "cash"
+	ContributionKindDebt = "debt"
 )
 
 type Member struct {
-	ID              uuid.UUID `json:"id"`
-	HouseholdID     uuid.UUID `json:"household_id"`
-	Name            string    `json:"name"`
-	NameTh          string    `json:"name_th"`
-	DefaultPaidFrom string    `json:"default_paid_from"`
-	CreatedAt       time.Time `json:"created_at"`
+	ID                        uuid.UUID `json:"id"`
+	HouseholdID               uuid.UUID `json:"household_id"`
+	Name                      string    `json:"name"`
+	NameTh                    string    `json:"name_th"`
+	DefaultPaidFrom           string    `json:"default_paid_from"`
+	MonthlyContributionSatang *int64    `json:"monthly_contribution_satang"`
+	CreatedAt                 time.Time `json:"created_at"`
 }
 
 type AccountType string
@@ -118,16 +124,16 @@ type PaidHoliday struct {
 }
 
 type CaregiverHourEntry struct {
-	ID          uuid.UUID  `json:"id"`
-	CaregiverID uuid.UUID  `json:"caregiver_id"`
-	HouseholdID uuid.UUID  `json:"household_id"`
-	WorkDate    time.Time  `json:"work_date"`
-	StartTime   *string    `json:"start_time,omitempty"`
-	EndTime     *string    `json:"end_time,omitempty"`
-	Hours       float64    `json:"hours"`
-	Kind        string     `json:"kind"`
-	Note        string     `json:"note"`
-	CreatedAt   time.Time  `json:"created_at"`
+	ID          uuid.UUID `json:"id"`
+	CaregiverID uuid.UUID `json:"caregiver_id"`
+	HouseholdID uuid.UUID `json:"household_id"`
+	WorkDate    time.Time `json:"work_date"`
+	StartTime   *string   `json:"start_time,omitempty"`
+	EndTime     *string   `json:"end_time,omitempty"`
+	Hours       float64   `json:"hours"`
+	Kind        string    `json:"kind"`
+	Note        string    `json:"note"`
+	CreatedAt   time.Time `json:"created_at"`
 }
 
 const (
@@ -183,10 +189,10 @@ type ReceiptParse struct {
 }
 
 type Split struct {
-	ID           uuid.UUID `json:"id,omitempty"`
+	ID            uuid.UUID `json:"id,omitempty"`
 	TransactionID uuid.UUID `json:"transaction_id,omitempty"`
-	MemberID     uuid.UUID `json:"member_id"`
-	AmountSatang int64     `json:"amount_satang"`
+	MemberID      uuid.UUID `json:"member_id"`
+	AmountSatang  int64     `json:"amount_satang"`
 }
 
 type BalanceSnapshot struct {
@@ -221,22 +227,31 @@ type Settlement struct {
 }
 
 type SavingsGoal struct {
-	ID           uuid.UUID  `json:"id"`
-	HouseholdID  uuid.UUID  `json:"household_id"`
-	Name         string     `json:"name"`
-	TargetSatang int64      `json:"target_satang"`
-	CurrentSatang int64     `json:"current_satang"`
-	Deadline     *time.Time `json:"deadline,omitempty"`
-	CategoryID   *uuid.UUID `json:"category_id,omitempty"`
-	CreatedAt    time.Time  `json:"created_at"`
+	ID            uuid.UUID  `json:"id"`
+	HouseholdID   uuid.UUID  `json:"household_id"`
+	Name          string     `json:"name"`
+	TargetSatang  int64      `json:"target_satang"`
+	CurrentSatang int64      `json:"current_satang"`
+	Deadline      *time.Time `json:"deadline,omitempty"`
+	CategoryID    *uuid.UUID `json:"category_id,omitempty"`
+	CreatedAt     time.Time  `json:"created_at"`
+}
+
+type ContributionTarget struct {
+	HouseholdID       uuid.UUID `json:"household_id"`
+	MemberID          uuid.UUID `json:"member_id"`
+	ContributionMonth time.Time `json:"contribution_month"`
+	AmountSatang      int64     `json:"amount_satang"`
 }
 
 type Contribution struct {
-	ID                uuid.UUID `json:"id"`
-	HouseholdID       uuid.UUID `json:"household_id"`
-	MemberID          uuid.UUID `json:"member_id"`
-	AccountID         uuid.UUID `json:"account_id"`
-	ContributionMonth time.Time `json:"contribution_month"`
-	AmountSatang      int64     `json:"amount_satang"`
-	CreatedAt         time.Time `json:"created_at"`
+	ID                uuid.UUID  `json:"id"`
+	HouseholdID       uuid.UUID  `json:"household_id"`
+	MemberID          uuid.UUID  `json:"member_id"`
+	AccountID         *uuid.UUID `json:"account_id,omitempty"`
+	Kind              string     `json:"kind"`
+	ContributionMonth time.Time  `json:"contribution_month"`
+	AmountSatang      int64      `json:"amount_satang"`
+	Note              string     `json:"note,omitempty"`
+	CreatedAt         time.Time  `json:"created_at"`
 }

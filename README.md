@@ -75,7 +75,7 @@ Set this in the LINE Official Account / Messaging API console.
 
 Env: `LINE_CHANNEL_SECRET`, `LINE_CHANNEL_ACCESS_TOKEN`, `OPENAI_API_KEY`.
 
-In a **group**, the bot can bind on join (`/bind`). Unmapped users reply `/iam 1` or `/iam 2`. Send a receipt photo or text such as `spent 350 on 7-Eleven` then reply `yes` to confirm. `/pay family` or `/pay personal` sets your default funding (family checking vs you paid).
+In a **group**, the bot can bind on join (`/bind`). Unmapped users reply `/iam 1` or `/iam 2`. Send a receipt photo or text such as `spent 350 on 7-Eleven` then reply `yes` to confirm. `/pay family` or `/pay personal` sets your default funding (family checking vs you paid). `/contrib 5000` records a cash contribution for this month (`/contrib debt 5000` for paid via debt; optional `YYYY-MM`). `/due` shows remaining vs overall outstanding. Reply `yes` to confirm.
 
 ## API
 
@@ -88,6 +88,11 @@ In a **group**, the bot can bind on join (`/bind`). Unmapped users reply `/iam 1
 | `POST /transactions` | Create (`is_joint` = family expense; personal `paid_by_member_id` means SCB owes that member) |
 | `POST /receipts/parse` | OpenAI vision draft (confirm in UI) |
 | `GET /reports/settlement?month=2026-07` | Who owes whom |
+| `GET /reports/contributions?month=2026-07` | Per-member monthly targets, cash vs paid-via-debt, outstanding, month history |
+| `PUT /contribution-targets` | Set or clear (`amount_satang: null`) a member's desired amount for one month |
+| `POST /contributions` | Record a cash deposit or paid-via-debt line |
+| `DELETE /contributions/:id` | Remove a contribution line |
+| `PATCH /settings/contributions` | Household default monthly amount and tracking start month |
 | `GET /reports/effective-balance` | SCB effective balance |
 | `GET/POST /caregivers`, `PATCH/DELETE /caregivers/:id`, `/caregiver-hours` | Extra nanny hours (usual hours/days; personal holidays offset extra) |
 | `GET/POST/DELETE /paid-holidays` | Paid Thai gov holidays (no hours owed unless worked) |

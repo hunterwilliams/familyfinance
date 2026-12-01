@@ -48,7 +48,7 @@ func (s *Service) CreateMember(ctx context.Context, name string) (models.Member,
 	return s.repo.CreateMember(ctx, h.ID, name)
 }
 
-func (s *Service) UpdateMember(ctx context.Context, id uuid.UUID, name, nameTh, defaultPaidFrom string) (models.Member, error) {
+func (s *Service) UpdateMember(ctx context.Context, id uuid.UUID, name, nameTh, defaultPaidFrom string, monthly *int64, setMonthly bool) (models.Member, error) {
 	h, err := s.EnsureHousehold(ctx)
 	if err != nil {
 		return models.Member{}, err
@@ -63,7 +63,7 @@ func (s *Service) UpdateMember(ctx context.Context, id uuid.UUID, name, nameTh, 
 	if defaultPaidFrom != models.PaidFromFamilyChecking {
 		defaultPaidFrom = models.PaidFromPersonal
 	}
-	return s.repo.UpdateMember(ctx, h.ID, id, name, nameTh, defaultPaidFrom)
+	return s.repo.UpdateMember(ctx, h.ID, id, name, nameTh, defaultPaidFrom, monthly, setMonthly)
 }
 
 func (s *Service) GetMember(ctx context.Context, id uuid.UUID) (models.Member, error) {
@@ -219,10 +219,10 @@ func (s *Service) BulkUpdateTransactions(ctx context.Context, items []BulkUpdate
 }
 
 type SettlementReport struct {
-	Month         string                          `json:"month"`
-	FamilyClaims  []settlement.FamilyClaim        `json:"family_claims"`
-	Positions     map[string]settlement.Position  `json:"positions"`
-	Debts         []settlement.Debt               `json:"debts"`
+	Month        string                         `json:"month"`
+	FamilyClaims []settlement.FamilyClaim       `json:"family_claims"`
+	Positions    map[string]settlement.Position `json:"positions"`
+	Debts        []settlement.Debt              `json:"debts"`
 }
 
 func (s *Service) SettlementReport(ctx context.Context, month string) (SettlementReport, error) {
@@ -292,12 +292,12 @@ func (s *Service) SettlementReport(ctx context.Context, month string) (Settlemen
 }
 
 type EffectiveBalanceReport struct {
-	EffectiveBalanceSatang   int64 `json:"effective_balance_satang"`
-	SnapshotBalanceSatang    int64 `json:"snapshot_balance_satang"`
-	PendingCCSatang          int64 `json:"pending_cc_satang"`
-	OutstandingClaimsSatang  int64 `json:"outstanding_claims_satang"`
-	PayoutsSinceSatang       int64 `json:"payouts_since_satang"`
-	GapSatang                int64 `json:"gap_satang"`
+	EffectiveBalanceSatang  int64 `json:"effective_balance_satang"`
+	SnapshotBalanceSatang   int64 `json:"snapshot_balance_satang"`
+	PendingCCSatang         int64 `json:"pending_cc_satang"`
+	OutstandingClaimsSatang int64 `json:"outstanding_claims_satang"`
+	PayoutsSinceSatang      int64 `json:"payouts_since_satang"`
+	GapSatang               int64 `json:"gap_satang"`
 }
 
 func (s *Service) familyClaimsAllTime(txns []models.Transaction, sts []models.Settlement) []settlement.FamilyClaim {

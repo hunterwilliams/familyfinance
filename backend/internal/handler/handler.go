@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -14,6 +16,7 @@ import (
 	"github.com/hunterwilliams/familyfinance/internal/domain/tz"
 	"github.com/hunterwilliams/familyfinance/internal/models"
 	"github.com/hunterwilliams/familyfinance/internal/service"
+	"github.com/jackc/pgx/v5"
 )
 
 type Handler struct {
@@ -67,6 +70,11 @@ func (h *Handler) Register(r *gin.Engine) {
 
 		v1.GET("/reports/settlement", h.settlementReport)
 		v1.GET("/reports/effective-balance", h.effectiveBalance)
+		v1.GET("/reports/contributions", h.contributionReport)
+		v1.POST("/contributions", h.createContribution)
+		v1.DELETE("/contributions/:id", h.deleteContribution)
+		v1.PUT("/contribution-targets", h.putContributionTarget)
+		v1.PATCH("/settings/contributions", h.patchContributionSettings)
 
 		v1.GET("/savings-goals", h.listSavingsGoals)
 		v1.POST("/savings-goals", h.createSavingsGoal)
@@ -167,15 +175,29 @@ func (h *Handler) updateMember(c *gin.Context) {
 		return
 	}
 	var req struct {
-		Name            string `json:"name" binding:"required"`
-		NameTh          string `json:"name_th"`
-		DefaultPaidFrom string `json:"default_paid_from"`
+		Name                      string          `json:"name" binding:"required"`
+		NameTh                    string          `json:"name_th"`
+		DefaultPaidFrom           string          `json:"default_paid_from"`
+		MonthlyContributionSatang json.RawMessage `json:"monthly_contribution_satang"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	m, err := h.svc.UpdateMember(c.Request.Context(), id, req.Name, req.NameTh, req.DefaultPaidFrom)
+	var monthly *int64
+	setMonthly := false
+	if len(req.MonthlyContributionSatang) > 0 {
+		setMonthly = true
+		if string(req.MonthlyContributionSatang) != "null" {
+			var v int64
+			if err := json.Unmarshal(req.MonthlyContributionSatang, &v); err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "monthly_contribution_satang must be a number or null"})
+				return
+			}
+			monthly = &v
+		}
+	}
+	m, err := h.svc.UpdateMember(c.Request.Context(), id, req.Name, req.NameTh, req.DefaultPaidFrom, monthly, setMonthly)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -617,4 +639,109 @@ func (h *Handler) uploadReceipt(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusCreated, gin.H{"path": dest, "filename": name})
+}
+
+func (h *Handler) contributionReport(c *gin.Context) {
+	month := c.Query("month")
+	if month == "" {
+		month = tz.Month()
+	}
+	report, err := h.svc.ContributionReport(c.Request.Context(), month)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, report)
+}
+
+func (h *Handler) patchContributionSettings(c *gin.Context) {
+	var req struct {
+		DefaultMonthlyContributionSatang int64   `json:"default_monthly_contribution_satang"`
+		StartMonth                       *string `json:"start_month"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	start := ""
+	if req.StartMonth != nil {
+		start = *req.StartMonth
+	}
+	out, err := h.svc.UpdateContributionSettings(c.Request.Context(), req.DefaultMonthlyContributionSatang, start)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+func (h *Handler) putContributionTarget(c *gin.Context) {
+	var req struct {
+		MemberID          uuid.UUID       `json:"member_id" binding:"required"`
+		ContributionMonth string          `json:"contribution_month" binding:"required"`
+		AmountSatang      json.RawMessage `json:"amount_satang"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	var amount *int64
+	if len(req.AmountSatang) > 0 && string(req.AmountSatang) != "null" {
+		var v int64
+		if err := json.Unmarshal(req.AmountSatang, &v); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "amount_satang must be a number or null"})
+			return
+		}
+		amount = &v
+	}
+	if err := h.svc.SetContributionTarget(c.Request.Context(), req.MemberID, req.ContributionMonth, amount); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func (h *Handler) createContribution(c *gin.Context) {
+	var req struct {
+		MemberID          uuid.UUID  `json:"member_id" binding:"required"`
+		AccountID         *uuid.UUID `json:"account_id"`
+		Kind              string     `json:"kind"`
+		ContributionMonth string     `json:"contribution_month" binding:"required"`
+		AmountSatang      int64      `json:"amount_satang" binding:"required"`
+		Note              string     `json:"note"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	row, err := h.svc.CreateContribution(c.Request.Context(), service.CreateContributionRequest{
+		MemberID:          req.MemberID,
+		AccountID:         req.AccountID,
+		Kind:              req.Kind,
+		ContributionMonth: req.ContributionMonth,
+		AmountSatang:      req.AmountSatang,
+		Note:              req.Note,
+	})
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusCreated, row)
+}
+
+func (h *Handler) deleteContribution(c *gin.Context) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid id"})
+		return
+	}
+	if err := h.svc.DeleteContribution(c.Request.Context(), id); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.Status(http.StatusNoContent)
 }
