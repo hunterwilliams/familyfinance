@@ -67,9 +67,14 @@ func TestExpenseDateMonthOnly(t *testing.T) {
 	assert.Equal(t, "2026-12-01", expenseDate("2026-12-01", now))
 	assert.Equal(t, "2026-12-04", expenseDate("2026-12", now))
 	assert.Equal(t, "2026-11-01", expenseDate("2026-11", now))
+	assert.Equal(t, "2026-12-04", expenseDate("2023-12-04", now))
 }
 
 func TestQueryMonthPrefersMonthField(t *testing.T) {
-	assert.Equal(t, "2026-11", queryMonth(ai.Intent{Month: "2026-11", Date: "2026-12-04"}))
-	assert.Equal(t, "2026-12", queryMonth(ai.Intent{Date: "2026-12-04"}))
+	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	assert.Equal(t, "2026-11", resolveQueryMonth(ai.Intent{Month: "2026-11", Date: "2026-12-04"}, now))
+	assert.Equal(t, "2026-12", resolveQueryMonth(ai.Intent{Date: "2026-12-04"}, now))
+	assert.Equal(t, "2026-12", resolveQueryMonth(ai.Intent{Month: "2023-12"}, now))
+	assert.Equal(t, "2026-12", resolveQueryMonth(ai.Intent{}, now))
+	assert.Equal(t, "2025-11", resolveQueryMonth(ai.Intent{Month: "2025-11"}, now))
 }

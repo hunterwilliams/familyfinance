@@ -29,6 +29,7 @@ func helpMessage() string {
 		"- nanny holiday tomorrow\n" +
 		"- nanny working tomorrow\n" +
 		"- extra hours for Nok this month\n" +
+		"- last recorded work hours for the nanny?\n" +
 		"- what are my contributions / what do I need to add\n" +
 		"- what's the spend this month\n" +
 		"- recent expenses\n" +
@@ -60,6 +61,9 @@ func (r *Router) handleQuery(ctx context.Context, ident *models.LineIdentity, in
 	month := queryMonth(intent)
 	switch intent.Kind {
 	case "query_nanny_hours":
+		if strings.EqualFold(strings.TrimSpace(intent.Scope), "last") {
+			return r.queryLastNannyHours(ctx, intent.Caregiver)
+		}
 		return r.queryNannyHours(ctx, month, intent.Caregiver)
 	case "query_contributions":
 		return r.queryContributions(ctx, ident, month, intent.Scope)
@@ -76,6 +80,25 @@ func (r *Router) handleQuery(ctx context.Context, ident *models.LineIdentity, in
 	default:
 		return "I didn't understand. Send a receipt photo or describe an expense. Reply help for examples.", nil
 	}
+}
+
+func (r *Router) queryLastNannyHours(ctx context.Context, caregiverName string) (string, error) {
+	cgs, err := r.Svc.ListCaregivers(ctx)
+	if err != nil {
+		return "", err
+	}
+	if len(cgs) == 0 {
+		return "No nannies yet. Add them on the Nanny page.", nil
+	}
+	selected := caregiversForHoursQuery(caregiverName, cgs)
+	if selected == nil {
+		return fmt.Sprintf("No nanny named %s. Check the name on the Nanny page.", strings.TrimSpace(caregiverName)), nil
+	}
+	entries, err := r.Svc.LatestHourEntries(ctx, 40)
+	if err != nil {
+		return "", err
+	}
+	return formatLastNannyHours(selected, entries), nil
 }
 
 func (r *Router) queryNannyHours(ctx context.Context, month, caregiverName string) (string, error) {
@@ -143,6 +166,45 @@ func formatNannyHours(month string, cgs []models.Caregiver, entries []models.Car
 		t := nannyTotals(cg, entries)
 		fmt.Fprintf(&b, "\n%s: extra %.2fh, holiday %.2fh, net %.2fh, THB %s",
 			cg.Name, t.Extra, t.Holiday, t.Net, formatSatangTHB(t.CostSatang))
+	}
+	return b.String()
+}
+
+func formatLastNannyHours(cgs []models.Caregiver, entries []models.CaregiverHourEntry) string {
+	var b strings.Builder
+	b.WriteString("Last recorded nanny hours:")
+	any := false
+	for _, cg := range cgs {
+		var hit *models.CaregiverHourEntry
+		for i := range entries {
+			if entries[i].CaregiverID == cg.ID {
+				e := entries[i]
+				hit = &e
+				break
+			}
+		}
+		if hit == nil {
+			fmt.Fprintf(&b, "\n%s: nothing logged yet.", cg.Name)
+			continue
+		}
+		any = true
+		kind := strings.TrimSpace(hit.Kind)
+		if kind == "" {
+			kind = "extra"
+		}
+		when := hit.WorkDate.Format("2006-01-02")
+		shift := ""
+		if hit.StartTime != nil && hit.EndTime != nil && strings.TrimSpace(*hit.StartTime) != "" && strings.TrimSpace(*hit.EndTime) != "" {
+			shift = fmt.Sprintf(" %s–%s", strings.TrimSpace(*hit.StartTime), strings.TrimSpace(*hit.EndTime))
+		}
+		note := strings.TrimSpace(hit.Note)
+		if note != "" {
+			note = " (" + note + ")"
+		}
+		fmt.Fprintf(&b, "\n%s: %s%s, %s %.2fh%s", cg.Name, when, shift, kind, hit.Hours, note)
+	}
+	if !any && len(cgs) == 0 {
+		return "No hour entries logged yet."
 	}
 	return b.String()
 }

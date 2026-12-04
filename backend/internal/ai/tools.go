@@ -3,6 +3,9 @@ package ai
 import (
 	"encoding/json"
 	"strings"
+	"time"
+
+	"github.com/hunterwilliams/familyfinance/internal/domain/tz"
 )
 
 type ToolHints struct {
@@ -15,6 +18,7 @@ type ToolHints struct {
 	PendingSummary string
 	PayOptions     string
 	PendingKind    string
+	Now            time.Time
 }
 
 func BotTools() []map[string]any {
@@ -46,7 +50,7 @@ func BotTools() []map[string]any {
 		fn("amend_funding", "Update who paid / which account on the pending expense confirm.", map[string]any{"paid_from": str}),
 		fn("query_spend", "Family/joint spend total for a month. No new purchase amount.", queryProps),
 		fn("query_recent_expenses", "Last few family expenses.", queryProps),
-		fn("query_nanny_hours", "Look up extra hours already logged. Do not create hours.", queryProps),
+		fn("query_nanny_hours", "Look up extra hours already logged. Do not create hours. scope last = most recently recorded shift; omit scope for a month total.", queryProps),
 		fn("query_contributions", "Contribution remaining vs paid. scope me or all.", queryProps),
 		fn("query_balance", "Family checking / SCB effective balance.", map[string]any{}),
 		fn("query_pay_options", "List how they can say who paid / which account.", map[string]any{}),
@@ -93,11 +97,28 @@ func IntentFromTool(name, argsJSON string) Intent {
 	return in
 }
 
+func clockFromHints(hints ToolHints) (today, thisMonth, lastMonth string) {
+	now := hints.Now
+	if now.IsZero() {
+		now = tz.Now()
+	} else {
+		now = now.In(tz.Location())
+	}
+	today = now.Format("2006-01-02")
+	thisMonth = now.Format("2006-01")
+	lastMonth = now.AddDate(0, -1, 0).Format("2006-01")
+	return today, thisMonth, lastMonth
+}
+
 func toolSystemPrompt(hints ToolHints) string {
 	var b strings.Builder
+	today, thisMonth, lastMonth := clockFromHints(hints)
 	b.WriteString("You are the LINE bot for a household finance app. Call exactly one function.\n")
+	b.WriteString("Today is " + today + " (Asia/Bangkok). This month is " + thisMonth + ". Last month is " + lastMonth + ".\n")
+	b.WriteString("Relative dates use that clock: this month → " + thisMonth + ", last month → " + lastMonth + ", today → " + today + ". Never invent a year like 2023. If they say this month and you are unsure, omit month/date so the app uses " + thisMonth + ".\n")
 	b.WriteString("Writes: they spent/paid/bought an amount on something → add_expense. Never query_spend if they include an amount and what it was for.\n")
-	b.WriteString("Questions about totals (what's the spend, extra hours, contributions, balance, savings) → the matching query_* tool.\n")
+	b.WriteString("Questions (especially with ?) about totals, expenses this month, extra hours, last recorded nanny hours, contributions, balance, savings → the matching query_* tool. Never reply with kind other to a question if a query_* tool fits.\n")
+	b.WriteString("Last recorded / last logged / most recent nanny hours → query_nanny_hours with scope last and caregiver if named.\n")
 	b.WriteString("What payment options / methods / accounts can I pay from → query_pay_options.\n")
 	b.WriteString("Follow-up with no amount naming who paid or which account → amend_funding (especially if a pending expense exists). paid from me / via me / not family checking means personal reimbursement.\n")
 	b.WriteString("paid_from: family_checking, family_credit, personal, me, or a free phrase like \"hunter scb\".\n")

@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/hunterwilliams/familyfinance/internal/domain/tz"
 )
 
 type Client struct {
@@ -137,7 +139,7 @@ func (c *Client) CompleteWithTools(ctx context.Context, text string, hints ToolH
 
 func (c *Client) parseIntentJSON(ctx context.Context, text string, hints ToolHints) (Intent, error) {
 	raw, err := c.chat(ctx, []map[string]any{
-		{"role": "system", "content": "Return JSON only with kind and fields. kind is one of add_expense, amend_funding, query_nanny_hours, query_contributions, query_spend, query_recent_expenses, query_balance, query_pay_options, query_savings, contribute, set_pay_default, nanny_hours, nanny_holiday, nanny_worked_holiday, help, other. For add_expense set amount_thb and description. For query_nanny_hours set caregiver. For amend_funding set paid_from (me means personal)."},
+		{"role": "system", "content": toolSystemPrompt(hints) + "\nReturn JSON only with kind and fields. kind is one of add_expense, amend_funding, query_nanny_hours, query_contributions, query_spend, query_recent_expenses, query_balance, query_pay_options, query_savings, contribute, set_pay_default, nanny_hours, nanny_holiday, nanny_worked_holiday, help, other. For add_expense set amount_thb and description. For query_nanny_hours set caregiver. For amend_funding set paid_from (me means personal). Omit date/month for this month."},
 		{"role": "user", "content": toolSystemPrompt(hints) + "\nMessage: " + text},
 	})
 	if err != nil {
@@ -176,10 +178,11 @@ func (c *Client) ParseReceiptImage(ctx context.Context, imageBase64, mime string
 	if strings.TrimSpace(memberHint) == "" {
 		hint = "Capture the account or cardholder name if shown."
 	}
+	today := tz.Today()
 	raw, err := c.chat(ctx, []map[string]any{
-		{"role": "system", "content": "Extract receipt or bank slip data. Return JSON only: amount_thb (number), date (YYYY-MM-DD or empty), merchant (string), account_holder (account/cardholder name as printed in English or Thai; empty if none; never use the merchant), names_visible (array of person names printed on the slip)."},
+		{"role": "system", "content": "Extract receipt or bank slip data. Today is " + today + " (Asia/Bangkok). If the slip has no year or an implausible year, use " + today + ". Return JSON only: amount_thb (number), date (YYYY-MM-DD or empty), merchant (string), account_holder (account/cardholder name as printed in English or Thai; empty if none; never use the merchant), names_visible (array of person names printed on the slip)."},
 		{"role": "user", "content": []any{
-			map[string]any{"type": "text", "text": "Read this receipt or payment screenshot. " + hint},
+			map[string]any{"type": "text", "text": "Read this receipt or payment screenshot. Today is " + today + ". " + hint},
 			map[string]any{"type": "image_url", "image_url": map[string]any{"url": dataURL}},
 		}},
 	})

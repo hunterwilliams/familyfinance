@@ -108,18 +108,18 @@ func (r *Router) HandleText(ctx context.Context, lineUserID, chatID, text, opena
 		Now:            now,
 	}
 
-	// Yes/no already handled. Any other reply while a confirm is waiting goes to the model.
-	if !pendingOK {
-		if intent, ok := ParseDeterministic(text, parseHints); ok {
-			return r.dispatchIntent(ctx, ident, lineUserID, chatID, intent, now, cgs, paid)
-		}
+	parsed, parsedOK := ParseDeterministic(text, parseHints)
+	ask := looksLikeQuestion(text)
+	if parsedOK && !pendingOK && (!ask || isQueryKind(parsed.Kind)) {
+		return r.dispatchIntent(ctx, ident, lineUserID, chatID, parsed, now, cgs, paid)
 	}
 
 	lx := LexMessage(text)
-	if !pendingOK && lx.HasAmount && lx.PaidFrom != "" && lx.Item == "" && !lx.Question {
+	if !pendingOK && !ask && lx.HasAmount && lx.PaidFrom != "" && lx.Item == "" {
 		return fmt.Sprintf("I need what the ฿%.0f was for. Try: %.0f for groceries from %s", lx.Amount, lx.Amount, lx.PaidFrom), nil
 	}
 	hints := lx.ToolHints(pendingExpense)
+	hints.Now = now
 	hints.ExtraContext = nannyContext(cgs)
 	hints.PendingKind = pendingKind
 	hints.PendingSummary = r.pendingExpenseSummary(ctx, lineUserID)
@@ -134,16 +134,19 @@ func (r *Router) HandleText(ctx context.Context, lineUserID, chatID, text, opena
 	}
 	client := ai.New(openaiKey, openaiModel)
 	intent, err := client.CompleteWithTools(ctx, text, hints)
-	if err != nil {
-		if pendingOK {
-			if fallback, ok := ParseDeterministic(text, parseHints); ok {
-				return r.dispatchIntent(ctx, ident, lineUserID, chatID, fallback, now, cgs, paid)
-			}
+	if err == nil {
+		intent = normalizeIntent(intent, text)
+		if strings.TrimSpace(intent.Kind) != "" && intent.Kind != "other" {
+			return r.dispatchIntent(ctx, ident, lineUserID, chatID, intent, now, cgs, paid)
 		}
-		return r.parseFailMessage(ctx, lineUserID, pendingOK), nil
 	}
-	intent = normalizeIntent(intent, text)
-	return r.dispatchIntent(ctx, ident, lineUserID, chatID, intent, now, cgs, paid)
+	if parsedOK {
+		return r.dispatchIntent(ctx, ident, lineUserID, chatID, parsed, now, cgs, paid)
+	}
+	if fallback, ok := ParseDeterministic(text, parseHints); ok {
+		return r.dispatchIntent(ctx, ident, lineUserID, chatID, fallback, now, cgs, paid)
+	}
+	return r.parseFailMessage(ctx, lineUserID, pendingOK, text), nil
 }
 
 func (r *Router) hasPendingExpense(ctx context.Context, lineUserID string) bool {
@@ -184,14 +187,17 @@ func (r *Router) pendingExpenseSummary(ctx context.Context, lineUserID string) s
 	return fmt.Sprintf("฿%.2f %s, currently %s", amt, d.Description, fund)
 }
 
-func (r *Router) parseFailMessage(ctx context.Context, lineUserID string, pending bool) string {
+func (r *Router) parseFailMessage(ctx context.Context, lineUserID string, pending bool, text string) string {
 	if pending {
 		if sum := r.pendingExpenseSummary(ctx, lineUserID); sum != "" {
 			return "There's still a pending " + sum + ". Reply yes, no, cancel, or how it was paid (paid from my scb / paid from family checking). I couldn't use that last message to change who paid."
 		}
 		return "There's still a pending confirm. Reply yes, no, cancel, or say who paid (paid from me / paid from family checking)."
 	}
-	return "I could not parse that. Try: spent 200 on groceries or nanny come early tomorrow at 7am"
+	if looksLikeQuestion(text) {
+		return "I don't have that. I can answer family spend this month, recent expenses, nanny hours, contributions, checking balance, savings, or payment options."
+	}
+	return "I could not find that. Try: what's the spend this month? or spent 200 on groceries"
 }
 
 func (r *Router) amendPendingFundingIfSameAmount(ctx context.Context, ident *models.LineIdentity, lineUserID, phrase string, amountTHB float64) (string, bool, error) {
@@ -231,7 +237,7 @@ func (r *Router) dispatchIntent(ctx context.Context, ident *models.LineIdentity,
 			phrase = strings.TrimSpace(intent.Description)
 		}
 		if phrase == "" {
-			return r.parseFailMessage(ctx, lineUserID, true), nil
+			return r.parseFailMessage(ctx, lineUserID, true, ""), nil
 		}
 		msg, handled, err := r.amendPendingFunding(ctx, ident, lineUserID, phrase)
 		if err != nil {
@@ -311,9 +317,9 @@ func (r *Router) dispatchIntent(ctx context.Context, ident *models.LineIdentity,
 		return helpMessage(), nil
 	default:
 		if r.hasPendingExpense(ctx, lineUserID) {
-			return r.parseFailMessage(ctx, lineUserID, true), nil
+			return r.parseFailMessage(ctx, lineUserID, true, ""), nil
 		}
-		return "I didn't understand. Send a receipt photo or describe an expense. Reply help for examples.", nil
+		return r.parseFailMessage(ctx, lineUserID, false, "?"), nil
 	}
 }
 
@@ -455,6 +461,8 @@ func (r *Router) HandleImage(ctx context.Context, lineUserID, chatID, openaiKey,
 	}
 	date := fields.Date
 	if date == "" {
+		date = tz.Today()
+	} else if t, err := time.Parse("2006-01-02", date); err == nil && t.Year() < tz.Now().Year()-1 {
 		date = tz.Today()
 	}
 	hit := namematch.MatchAll(append([]string{fields.AccountHolder}, fields.NamesVisible...), members)

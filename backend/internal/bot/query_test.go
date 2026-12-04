@@ -110,6 +110,27 @@ func TestFormatSavingsAndHelp(t *testing.T) {
 	assert.Contains(t, help, "savings goals")
 }
 
+func TestFormatLastNannyHours(t *testing.T) {
+	id := uuid.New()
+	cg := models.Caregiver{ID: id, Name: "Pooja"}
+	start, end := "07:00", "17:00"
+	entries := []models.CaregiverHourEntry{{
+		CaregiverID: id,
+		WorkDate:    time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC),
+		StartTime:   &start,
+		EndTime:     &end,
+		Hours:       1.5,
+		Kind:        "extra",
+		Note:        "came early",
+	}}
+	msg := formatLastNannyHours([]models.Caregiver{cg}, entries)
+	assert.Contains(t, msg, "Pooja")
+	assert.Contains(t, msg, "2026-12-04")
+	assert.Contains(t, msg, "07:00–17:00")
+	assert.Contains(t, msg, "1.50h")
+	assert.Contains(t, msg, "came early")
+}
+
 func TestFormatNannyHours(t *testing.T) {
 	id := uuid.New()
 	cg := models.Caregiver{ID: id, Name: "Nok", HourlyRateSatang: 15000}

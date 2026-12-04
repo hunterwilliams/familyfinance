@@ -30,6 +30,9 @@ func ParseDeterministic(text string, h ParseHints) (ai.Intent, bool) {
 	if exp, ok := parseExpenseMessage(text); ok {
 		return exp, true
 	}
+	if q, ok := parseHouseholdQuery(text); ok {
+		return q, true
+	}
 	if q, ok := parseNannyHoursQuery(text, h.NannyRefs); ok {
 		return q, true
 	}
@@ -50,12 +53,64 @@ func ParseDeterministic(text string, h ParseHints) (ai.Intent, bool) {
 	return ai.Intent{}, false
 }
 
-func parseNannyHoursQuery(text string, refs []nanny.Ref) (ai.Intent, bool) {
-	if !looksLikeQuestion(text) {
+func isQueryKind(kind string) bool {
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case "query_nanny_hours", "query_contributions", "query_spend", "query_recent_expenses",
+		"query_balance", "query_savings", "query_pay_options", "help":
+		return true
+	default:
+		return false
+	}
+}
+
+func parseHouseholdQuery(text string) (ai.Intent, bool) {
+	lx := LexMessage(text)
+	if lx.HasAmount && lx.SpendVerb && !lx.Question {
 		return ai.Intent{}, false
 	}
+	lower := strings.ToLower(strings.TrimSpace(text))
+	ask := lx.Question || strings.Contains(text, "?") ||
+		strings.Contains(lower, "this month") || strings.Contains(lower, "last month") ||
+		strings.HasPrefix(lower, "expenses") || strings.HasPrefix(lower, "recent")
+	if !ask {
+		return ai.Intent{}, false
+	}
+	if strings.Contains(lower, "saving") {
+		return ai.Intent{Kind: "query_savings"}, true
+	}
+	if strings.Contains(lower, "balance") {
+		return ai.Intent{Kind: "query_balance"}, true
+	}
+	if strings.Contains(lower, "contrib") || strings.Contains(lower, "need to add") || strings.Contains(lower, "still owe") {
+		return ai.Intent{Kind: "query_contributions"}, true
+	}
+	if (strings.Contains(lower, "recent") || strings.Contains(lower, "last few") || strings.Contains(lower, "latest")) &&
+		(strings.Contains(lower, "expense") || strings.Contains(lower, "spend")) {
+		return ai.Intent{Kind: "query_recent_expenses"}, true
+	}
+	if strings.Contains(lower, "expense") || strings.Contains(lower, "spend") {
+		return ai.Intent{Kind: "query_spend"}, true
+	}
+	return ai.Intent{}, false
+}
+
+func lastNannyHoursCue(lower string) bool {
+	if strings.Contains(lower, "last month") {
+		return false
+	}
+	return strings.Contains(lower, "last recorded") || strings.Contains(lower, "last logged") ||
+		strings.Contains(lower, "most recent") || strings.Contains(lower, "latest") ||
+		(strings.Contains(lower, "last") && (strings.Contains(lower, "recorded") || strings.Contains(lower, "logged") ||
+			strings.Contains(lower, "entry") || strings.Contains(lower, "shift") || strings.Contains(lower, "time")))
+}
+
+func parseNannyHoursQuery(text string, refs []nanny.Ref) (ai.Intent, bool) {
 	lower := strings.ToLower(text)
-	if !strings.Contains(lower, "hour") && !strings.Contains(lower, "worked") && !strings.Contains(lower, "extra") {
+	last := lastNannyHoursCue(lower)
+	if !looksLikeQuestion(text) && !last {
+		return ai.Intent{}, false
+	}
+	if !strings.Contains(lower, "hour") && !strings.Contains(lower, "worked") && !strings.Contains(lower, "extra") && !last {
 		return ai.Intent{}, false
 	}
 	name := ""
@@ -77,10 +132,14 @@ func parseNannyHoursQuery(text string, refs []nanny.Ref) (ai.Intent, bool) {
 			}
 		}
 	}
-	if name == "" && !strings.Contains(lower, "nanny") && !strings.Contains(lower, "hour") {
+	if name == "" && !strings.Contains(lower, "nanny") && !strings.Contains(lower, "hour") && !last {
 		return ai.Intent{}, false
 	}
-	return ai.Intent{Kind: "query_nanny_hours", Caregiver: name}, true
+	in := ai.Intent{Kind: "query_nanny_hours", Caregiver: name}
+	if last {
+		in.Scope = "last"
+	}
+	return in, true
 }
 
 func hoursIntent(hours nanny.HoursIntent) ai.Intent {

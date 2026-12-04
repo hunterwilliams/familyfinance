@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/hunterwilliams/familyfinance/internal/ai"
+	"github.com/hunterwilliams/familyfinance/internal/domain/tz"
 )
 
 var expenseRe = regexp.MustCompile(`(?i)^\s*(?:i(?:['’]?ve)?\s+|we\s+|i\s+)?(?:just\s+)?(?:spent|spend|paid|bought|add|added|log|logged|record)\s+(?:thb\s*|฿\s*)?([0-9][0-9,]*(?:\.[0-9]+)?)\s*(?:thb|baht|฿)?(?:\s+(?:on|for)\s+|\s+)(.+?)\s*$`)
@@ -182,10 +183,16 @@ func expenseDate(intentDate string, now time.Time) string {
 	if s == "" {
 		return now.Format("2006-01-02")
 	}
-	if _, err := time.Parse("2006-01-02", s); err == nil {
+	if t, err := time.Parse("2006-01-02", s); err == nil {
+		if t.Year() < now.Year()-1 {
+			return now.Format("2006-01-02")
+		}
 		return s
 	}
 	if t, err := time.Parse("2006-01", s); err == nil {
+		if t.Year() < now.Year()-1 {
+			return now.Format("2006-01-02")
+		}
 		if t.Year() == now.Year() && t.Month() == now.Month() {
 			return now.Format("2006-01-02")
 		}
@@ -195,8 +202,25 @@ func expenseDate(intentDate string, now time.Time) string {
 }
 
 func queryMonth(in ai.Intent) string {
-	if strings.TrimSpace(in.Month) != "" {
-		return monthFromIntent(in.Month)
+	return resolveQueryMonth(in, tz.Now())
+}
+
+func resolveQueryMonth(in ai.Intent, now time.Time) string {
+	raw := strings.TrimSpace(in.Month)
+	if raw == "" {
+		raw = strings.TrimSpace(in.Date)
 	}
-	return monthFromIntent(in.Date)
+	if raw == "" {
+		return now.Format("2006-01")
+	}
+	m := monthFromIntent(raw)
+	t, err := time.ParseInLocation("2006-01", m, now.Location())
+	if err != nil {
+		return now.Format("2006-01")
+	}
+	oldest := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location()).AddDate(-1, -1, 0)
+	if t.Before(oldest) {
+		return now.Format("2006-01")
+	}
+	return m
 }

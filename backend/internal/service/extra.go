@@ -270,6 +270,14 @@ func (s *Service) ListHourEntries(ctx context.Context, month string) ([]models.C
 	return s.repo.ListHourEntries(ctx, h.ID, start, start.AddDate(0, 1, 0))
 }
 
+func (s *Service) LatestHourEntries(ctx context.Context, limit int) ([]models.CaregiverHourEntry, error) {
+	h, err := s.EnsureHousehold(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.repo.LatestHourEntries(ctx, h.ID, limit)
+}
+
 func (s *Service) ListLists(ctx context.Context) ([]models.List, error) {
 	h, err := s.EnsureHousehold(ctx)
 	if err != nil {

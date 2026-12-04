@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -129,12 +130,22 @@ func TestCompleteWithToolsNoCallFallsBackJSON(t *testing.T) {
 	assert.Equal(t, "other", in.Kind)
 }
 
+func TestToolSystemPromptIncludesToday(t *testing.T) {
+	now := time.Date(2026, 12, 5, 15, 0, 0, 0, time.FixedZone("UTC+7", 7*3600))
+	p := toolSystemPrompt(ToolHints{Now: now})
+	assert.Contains(t, p, "Today is 2026-12-05")
+	assert.Contains(t, p, "This month is 2026-12")
+	assert.Contains(t, p, "Last month is 2026-11")
+	assert.Contains(t, p, "Never invent a year like 2023")
+}
+
 func TestToolSystemPromptPendingFollowup(t *testing.T) {
 	p := toolSystemPrompt(ToolHints{
 		PendingExpense: true,
 		PendingKind:    "expense",
 		PendingSummary: "฿878.00 groceries, currently family checking",
 		PayOptions:     "family_checking; personal/me",
+		Now:            time.Date(2026, 12, 5, 15, 0, 0, 0, time.UTC),
 	})
 	assert.Contains(t, p, "follow-up")
 	assert.Contains(t, p, "฿878.00 groceries")

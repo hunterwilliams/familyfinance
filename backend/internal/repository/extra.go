@@ -330,6 +330,32 @@ func (r *Repository) ListHourEntries(ctx context.Context, householdID uuid.UUID,
 	return out, rows.Err()
 }
 
+func (r *Repository) LatestHourEntries(ctx context.Context, householdID uuid.UUID, limit int) ([]models.CaregiverHourEntry, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	rows, err := r.pool.Query(ctx, `
+		SELECT id, caregiver_id, household_id, work_date, start_time::text, end_time::text, hours, kind, note, created_at
+		FROM caregiver_hour_entries
+		WHERE household_id = $1
+		ORDER BY work_date DESC, created_at DESC
+		LIMIT $2
+	`, householdID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]models.CaregiverHourEntry, 0)
+	for rows.Next() {
+		var e models.CaregiverHourEntry
+		if err := rows.Scan(&e.ID, &e.CaregiverID, &e.HouseholdID, &e.WorkDate, &e.StartTime, &e.EndTime, &e.Hours, &e.Kind, &e.Note, &e.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
 func (r *Repository) FindCaregiverByName(ctx context.Context, householdID uuid.UUID, name string) (*models.Caregiver, error) {
 	c, err := scanCaregiver(r.pool.QueryRow(ctx, caregiverSelect+` FROM caregivers WHERE household_id = $1 AND LOWER(name) = LOWER($2) LIMIT 1`, householdID, name))
 	if err == pgx.ErrNoRows {
