@@ -51,6 +51,25 @@ func TestParseDeterministicAmendWhenPending(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "amend_funding", in.Kind)
 	assert.Equal(t, "hunter scb", in.PaidFrom)
+
+	in, ok = ParseDeterministic("paid from scb", ParseHints{PendingExpense: true})
+	require.True(t, ok)
+	assert.Equal(t, "amend_funding", in.Kind)
+	assert.Equal(t, "scb", in.PaidFrom)
+
+	in, ok = ParseDeterministic("200 paid from my scb", ParseHints{PendingExpense: true})
+	require.True(t, ok)
+	assert.Equal(t, "amend_funding", in.Kind)
+	assert.Equal(t, "my scb", in.PaidFrom)
+}
+
+func TestParseGroceriesFromMySCB(t *testing.T) {
+	in, ok := ParseDeterministic("200 for groceries from my scb", ParseHints{})
+	require.True(t, ok)
+	assert.Equal(t, "add_expense", in.Kind)
+	assert.Equal(t, 200.0, in.AmountTHB)
+	assert.Equal(t, "groceries", in.Description)
+	assert.Equal(t, "my scb", in.PaidFrom)
 }
 
 func TestParseAddOnGroceries(t *testing.T) {

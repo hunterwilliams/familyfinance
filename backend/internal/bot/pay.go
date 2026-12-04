@@ -46,12 +46,31 @@ func currentDefaultHint(m models.Member) string {
 }
 
 func applyFundingPhrase(d ExpenseDraft, phrase string, sender *models.Member, members []models.Member, accounts []models.Account) (ExpenseDraft, bool) {
-	phrase = strings.TrimSpace(phrase)
-	if phrase == "" {
+	next, err := resolveFundingPhrase(d, phrase, sender, members, accounts)
+	if err != "" {
 		return d, false
 	}
+	return next, true
+}
+
+func isSelfFundingPhrase(lower string) bool {
+	lower = strings.TrimSpace(lower)
+	if lower == "me" || lower == "i" || lower == "mine" || lower == "myself" {
+		return true
+	}
+	if strings.HasPrefix(lower, "my ") || strings.Contains(lower, " my ") {
+		return true
+	}
+	return strings.Contains(lower, "my money") || strings.Contains(lower, "my card") || strings.Contains(lower, "personal")
+}
+
+func resolveFundingPhrase(d ExpenseDraft, phrase string, sender *models.Member, members []models.Member, accounts []models.Account) (ExpenseDraft, string) {
+	phrase = strings.TrimSpace(phrase)
+	if phrase == "" {
+		return d, "I didn't catch who paid. Try: paid from my scb, paid from family checking, or paid from hunter scb."
+	}
 	if src := funding.NormalizePaidFrom(phrase); src != "" {
-		return mergeFundingDraft(d, src, sender, accounts), true
+		return mergeFundingDraft(d, src, sender, accounts, phrase), ""
 	}
 
 	lower := strings.ToLower(phrase)
@@ -63,7 +82,12 @@ func applyFundingPhrase(d ExpenseDraft, phrase string, sender *models.Member, me
 	}
 	family := strings.Contains(lower, "family") || strings.Contains(lower, "joint") || strings.Contains(lower, "household")
 	ktc := strings.Contains(lower, "ktc") || (strings.Contains(lower, "credit") && !strings.Contains(lower, "debit"))
-	scb := strings.Contains(lower, "scb") || strings.Contains(lower, "checking")
+	scb := strings.Contains(lower, "scb")
+	checking := strings.Contains(lower, "checking")
+	mine := isSelfFundingPhrase(lower)
+	if mine && sender != nil {
+		member = sender
+	}
 
 	if member != nil && !family {
 		d.IsJoint = true
@@ -71,22 +95,71 @@ func applyFundingPhrase(d ExpenseDraft, phrase string, sender *models.Member, me
 		d.AccountID = ""
 		if acc := matchPersonalAccount(member.ID, phrase, accounts); acc != nil {
 			d.AccountID = acc.ID.String()
+			return d, ""
 		}
-		return d, true
+		if scb {
+			return d, personalAccountMissing("SCB", member, accounts)
+		}
+		return mergeFundingDraft(d, funding.Personal, member, accounts, phrase), ""
 	}
-	if ktc && (family || member == nil) {
-		return mergeFundingDraft(d, funding.FamilyCredit, sender, accounts), true
+	if ktc && member == nil {
+		return mergeFundingDraft(d, funding.FamilyCredit, sender, accounts, phrase), ""
 	}
-	if family || (scb && member == nil) {
-		return mergeFundingDraft(d, funding.FamilyChecking, sender, accounts), true
+	if family || (checking && member == nil) {
+		return mergeFundingDraft(d, funding.FamilyChecking, sender, accounts, phrase), ""
 	}
-	if strings.Contains(lower, "personal") || strings.Contains(lower, "my money") || strings.Contains(lower, "my card") || lower == "me" || lower == "i" {
-		return mergeFundingDraft(d, funding.Personal, sender, accounts), true
+	if scb && sender != nil {
+		if acc := matchPersonalAccount(sender.ID, phrase, accounts); acc != nil {
+			d.IsJoint = true
+			d.PaidByMemberID = sender.ID.String()
+			d.AccountID = acc.ID.String()
+			return d, ""
+		}
+		return d, personalAccountMissing("SCB", sender, accounts)
 	}
-	return d, false
+	if scb {
+		return mergeFundingDraft(d, funding.FamilyChecking, sender, accounts, phrase), ""
+	}
+	return d, "I don't know the account \"" + phrase + "\". " + fundingOptionsHint(sender, members, accounts)
 }
 
-func mergeFundingDraft(d ExpenseDraft, src string, sender *models.Member, accounts []models.Account) ExpenseDraft {
+func personalAccountMissing(bank string, who *models.Member, accounts []models.Account) string {
+	name := "you"
+	if who != nil && who.Name != "" {
+		name = who.Name
+	}
+	return "I don't have a personal " + bank + " payment method for " + name + ". Family checking is the joint SCB. Add yours in Settings, or say paid from family checking. " + fundingOptionsHint(who, nil, accounts)
+}
+
+func fundingOptionsHint(sender *models.Member, members []models.Member, accounts []models.Account) string {
+	opts := []string{"paid from family checking", "paid from family credit"}
+	for _, a := range accounts {
+		if a.Type != models.AccountPersonal {
+			continue
+		}
+		label := strings.TrimSpace(a.Institution)
+		if label == "" {
+			label = a.Name
+		}
+		if sender != nil && a.MemberID != nil && *a.MemberID == sender.ID {
+			opts = append(opts, "paid from my "+strings.ToLower(label))
+			continue
+		}
+		who := ""
+		for _, m := range members {
+			if a.MemberID != nil && m.ID == *a.MemberID {
+				who = m.Name
+				break
+			}
+		}
+		if who != "" && label != "" {
+			opts = append(opts, "paid from "+strings.ToLower(who+" "+label))
+		}
+	}
+	return "Try: " + strings.Join(opts, ", ") + "."
+}
+
+func mergeFundingDraft(d ExpenseDraft, src string, sender *models.Member, accounts []models.Account, phrase string) ExpenseDraft {
 	checking, credit := service.FamilyAccounts(accounts)
 	d.IsJoint = true
 	d.PaidByMemberID = ""
@@ -103,6 +176,9 @@ func mergeFundingDraft(d ExpenseDraft, src string, sender *models.Member, accoun
 	default:
 		if sender != nil {
 			d.PaidByMemberID = sender.ID.String()
+			if acc := matchPersonalAccount(sender.ID, phrase, accounts); acc != nil {
+				d.AccountID = acc.ID.String()
+			}
 		}
 	}
 	return d

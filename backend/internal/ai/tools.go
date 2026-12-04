@@ -12,6 +12,7 @@ type ToolHints struct {
 	PaidFromPhrase string
 	NannyCue       bool
 	ExtraContext   string
+	PendingSummary string
 }
 
 func BotTools() []map[string]any {
@@ -97,7 +98,10 @@ func toolSystemPrompt(hints ToolHints) string {
 	b.WriteString("Follow-up with no amount naming who paid or which account → amend_funding (especially if a pending expense exists).\n")
 	b.WriteString("paid_from: family_checking, family_credit, personal, or a free phrase like \"hunter scb\".\n")
 	if hints.PendingExpense {
-		b.WriteString("A pending expense is waiting for confirm. Prefer amend_funding for paid-from follow-ups.\n")
+		b.WriteString("A pending expense is waiting for confirm. Prefer amend_funding for paid-from follow-ups, even if they repeat the amount. Do not start a new add_expense unless the amount or item is clearly different.\n")
+		if strings.TrimSpace(hints.PendingSummary) != "" {
+			b.WriteString("Pending confirm: " + hints.PendingSummary + "\n")
+		}
 	}
 	if hints.Question {
 		b.WriteString("Lexer: this looks like a question.\n")

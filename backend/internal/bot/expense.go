@@ -10,8 +10,10 @@ import (
 )
 
 var expenseRe = regexp.MustCompile(`(?i)^\s*(?:i(?:['’]?ve)?\s+|we\s+|i\s+)?(?:just\s+)?(?:spent|spend|paid|bought|add|added|log|logged|record)\s+(?:thb\s*|฿\s*)?([0-9][0-9,]*(?:\.[0-9]+)?)\s*(?:thb|baht|฿)?(?:\s+(?:on|for)\s+|\s+)(.+?)\s*$`)
-var inlinePaidFromRe = regexp.MustCompile(`(?i)\s+paid\s+(?:from|with|using)\s+`)
+var inlinePaidFromRe = regexp.MustCompile(`(?i)\s+(?:paid\s+)?(?:from|with|using)\s+`)
 var paidFromFollowRe = regexp.MustCompile(`(?i)^\s*(?:paid\s+(?:from|with|using)|from|using)\s+(.+?)\s*$`)
+var anywherePaidFromRe = regexp.MustCompile(`(?i)(?:^|\s)(?:paid\s+)?(?:from|with|using)\s+`)
+var amountOnlyRe = regexp.MustCompile(`(?i)^\s*(?:thb\s*|฿\s*)?[0-9][0-9,]*(?:\.[0-9]+)?\s*(?:thb|baht|฿)?\s*$`)
 
 func parseExpenseMessage(text string) (ai.Intent, bool) {
 	m := expenseRe.FindStringSubmatch(strings.TrimSpace(text))
@@ -40,28 +42,60 @@ func parseExpenseMessage(text string) (ai.Intent, bool) {
 }
 
 func splitInlinePaidFrom(desc string) (item, paidFrom string) {
+	desc = strings.TrimSpace(desc)
 	loc := inlinePaidFromRe.FindStringIndex(desc)
 	if loc == nil {
-		return strings.TrimSpace(desc), ""
+		return desc, ""
 	}
 	item = strings.TrimSpace(desc[:loc[0]])
 	paidFrom = strings.TrimSpace(desc[loc[1]:])
+	if !looksLikeFundingPhrase(paidFrom) {
+		return desc, ""
+	}
 	if item == "" {
-		return strings.TrimSpace(desc), ""
+		return desc, ""
 	}
 	return item, paidFrom
 }
 
 func parsePaidFromFollowup(text string) (string, bool) {
-	m := paidFromFollowRe.FindStringSubmatch(strings.TrimSpace(text))
-	if m == nil {
-		return "", false
+	text = strings.TrimSpace(text)
+	if m := paidFromFollowRe.FindStringSubmatch(text); m != nil {
+		phrase := strings.TrimSpace(m[1])
+		if phrase != "" {
+			return phrase, true
+		}
 	}
-	phrase := strings.TrimSpace(m[1])
-	if phrase == "" {
-		return "", false
+	if loc := anywherePaidFromRe.FindStringIndex(text); loc != nil {
+		before := strings.TrimSpace(text[:loc[0]])
+		phrase := strings.TrimSpace(text[loc[1]:])
+		if looksLikeFundingPhrase(phrase) && (before == "" || amountOnlyRe.MatchString(before)) {
+			return phrase, true
+		}
 	}
-	return phrase, true
+	if looksLikeFundingPhrase(text) && !expenseRe.MatchString(text) && !amountOnlyRe.MatchString(text) {
+		lower := strings.ToLower(text)
+		if !strings.Contains(lower, " for ") && !strings.Contains(lower, " on ") {
+			return text, true
+		}
+	}
+	return "", false
+}
+
+func looksLikeFundingPhrase(s string) bool {
+	lower := strings.ToLower(strings.TrimSpace(s))
+	if lower == "" {
+		return false
+	}
+	if lower == "me" || lower == "i" || lower == "mine" || lower == "myself" || strings.HasPrefix(lower, "my ") {
+		return true
+	}
+	for _, k := range []string{"scb", "ktc", "family", "joint", "household", "personal", "checking", "credit"} {
+		if strings.Contains(lower, k) {
+			return true
+		}
+	}
+	return false
 }
 
 func looksLikeQuestion(text string) bool {

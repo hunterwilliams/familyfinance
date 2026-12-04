@@ -21,7 +21,7 @@ type ParseHints struct {
 // ParseDeterministic returns a high-confidence intent without calling the model.
 func ParseDeterministic(text string, h ParseHints) (ai.Intent, bool) {
 	lx := LexMessage(text)
-	if h.PendingExpense && lx.PaidFromFollowup && lx.PaidFrom != "" && !lx.HasAmount {
+	if h.PendingExpense && lx.PaidFrom != "" && (lx.PaidFromFollowup || lx.Item == "") {
 		return ai.Intent{Kind: "amend_funding", PaidFrom: lx.PaidFrom}, true
 	}
 	if exp, ok := parseExpenseMessage(text); ok {
@@ -30,7 +30,7 @@ func ParseDeterministic(text string, h ParseHints) (ai.Intent, bool) {
 	if q, ok := parseNannyHoursQuery(text, h.NannyRefs); ok {
 		return q, true
 	}
-	if lx.HasAmount && lx.Item != "" && lx.SpendVerb && !lx.Question {
+	if lx.HasAmount && lx.Item != "" && !lx.Question {
 		return ai.Intent{
 			Kind:        "add_expense",
 			AmountTHB:   lx.Amount,

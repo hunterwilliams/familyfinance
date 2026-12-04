@@ -32,6 +32,12 @@ func TestParseExpenseMessage(t *testing.T) {
 	assert.Equal(t, "groceries", in.Description)
 	assert.Equal(t, "hunter scb", in.PaidFrom)
 
+	in, ok = parseExpenseMessage("add 200 on groceries from my scb")
+	require.True(t, ok)
+	assert.Equal(t, 200.0, in.AmountTHB)
+	assert.Equal(t, "groceries", in.Description)
+	assert.Equal(t, "my scb", in.PaidFrom)
+
 	phrase, ok := parsePaidFromFollowup("paid from hunter scb")
 	require.True(t, ok)
 	assert.Equal(t, "hunter scb", phrase)

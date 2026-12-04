@@ -51,4 +51,25 @@ func TestApplyFundingPhraseHunterSCB(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "", next.PaidByMemberID)
 	assert.Equal(t, joint.ID.String(), next.AccountID)
+
+	next, ok = applyFundingPhrase(d, "my scb", &hunter, members, accounts)
+	require.True(t, ok)
+	assert.Equal(t, hunterID.String(), next.PaidByMemberID)
+	assert.Equal(t, personal.ID.String(), next.AccountID)
+
+	next, ok = applyFundingPhrase(d, "scb", &hunter, members, accounts)
+	require.True(t, ok)
+	assert.Equal(t, hunterID.String(), next.PaidByMemberID)
+	assert.Equal(t, personal.ID.String(), next.AccountID)
+}
+
+func TestResolveFundingPhraseMissingPersonalSCB(t *testing.T) {
+	hunterID := uuid.New()
+	hunter := models.Member{ID: hunterID, Name: "Hunter"}
+	joint := models.Account{ID: uuid.New(), Name: "SCB Joint Checking", Type: models.AccountJointChecking, Institution: "SCB"}
+	d := ExpenseDraft{IsJoint: true, Description: "groceries"}
+	_, err := resolveFundingPhrase(d, "my scb", &hunter, []models.Member{hunter}, []models.Account{joint})
+	require.NotEmpty(t, err)
+	assert.Contains(t, err, "personal SCB")
+	assert.Contains(t, err, "Settings")
 }

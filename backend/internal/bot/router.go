@@ -111,12 +111,16 @@ func (r *Router) HandleText(ctx context.Context, lineUserID, chatID, text, opena
 	}
 
 	lx := LexMessage(text)
+	if !pendingExpense && lx.HasAmount && lx.PaidFrom != "" && lx.Item == "" && !lx.Question {
+		return fmt.Sprintf("I need what the ฿%.0f was for. Try: %.0f for groceries from %s", lx.Amount, lx.Amount, lx.PaidFrom), nil
+	}
 	hints := lx.ToolHints(pendingExpense)
 	hints.ExtraContext = nannyContext(cgs)
+	hints.PendingSummary = r.pendingExpenseSummary(ctx, lineUserID)
 	client := ai.New(openaiKey, openaiModel)
 	intent, err := client.CompleteWithTools(ctx, text, hints)
 	if err != nil {
-		return "I could not parse that. Try: spent 200 on groceries or nanny come early tomorrow at 7am", nil
+		return r.parseFailMessage(ctx, lineUserID, pendingExpense), nil
 	}
 	intent = normalizeIntent(intent, text)
 	return r.dispatchIntent(ctx, ident, lineUserID, chatID, intent, now, cgs, paid)
@@ -125,6 +129,59 @@ func (r *Router) HandleText(ctx context.Context, lineUserID, chatID, text, opena
 func (r *Router) hasPendingExpense(ctx context.Context, lineUserID string) bool {
 	id, kind, _, err := r.Svc.Repo().LatestPending(ctx, lineUserID)
 	return err == nil && id != uuid.Nil && kind == "expense"
+}
+
+func (r *Router) pendingExpenseDraft(ctx context.Context, lineUserID string) (ExpenseDraft, bool) {
+	id, kind, payload, err := r.Svc.Repo().LatestPending(ctx, lineUserID)
+	if err != nil || id == uuid.Nil || kind != "expense" {
+		return ExpenseDraft{}, false
+	}
+	var d ExpenseDraft
+	if err := json.Unmarshal(payload, &d); err != nil {
+		return ExpenseDraft{}, false
+	}
+	return d, true
+}
+
+func (r *Router) pendingExpenseSummary(ctx context.Context, lineUserID string) string {
+	d, ok := r.pendingExpenseDraft(ctx, lineUserID)
+	if !ok {
+		return ""
+	}
+	amt := float64(d.AmountSatang) / 100
+	fund := "family checking"
+	if d.PaidByMemberID != "" {
+		fund = "someone's personal account (reimbursement)"
+	}
+	return fmt.Sprintf("฿%.2f %s, currently %s", amt, d.Description, fund)
+}
+
+func (r *Router) parseFailMessage(ctx context.Context, lineUserID string, pending bool) string {
+	if pending {
+		if sum := r.pendingExpenseSummary(ctx, lineUserID); sum != "" {
+			return "There's still a pending " + sum + ". Reply yes, no, cancel, or how it was paid (paid from my scb / paid from family checking). I couldn't use that last message to change who paid."
+		}
+		return "There's still a pending expense. Reply yes, no, cancel, or paid from my scb."
+	}
+	return "I could not parse that. Try: spent 200 on groceries or nanny come early tomorrow at 7am"
+}
+
+func (r *Router) amendPendingFundingIfSameAmount(ctx context.Context, ident *models.LineIdentity, lineUserID, phrase string, amountTHB float64) (string, bool, error) {
+	d, ok := r.pendingExpenseDraft(ctx, lineUserID)
+	if !ok {
+		return "", false, nil
+	}
+	if amountTHB > 0 && absSatang(int64(amountTHB*100)-d.AmountSatang) > 1 {
+		return "", false, nil
+	}
+	return r.amendPendingFunding(ctx, ident, lineUserID, phrase)
+}
+
+func absSatang(n int64) int64 {
+	if n < 0 {
+		return -n
+	}
+	return n
 }
 
 func (r *Router) dispatchIntent(ctx context.Context, ident *models.LineIdentity, lineUserID, chatID string, intent ai.Intent, now time.Time, cgs []models.Caregiver, paid []nanny.CalendarHoliday) (string, error) {
@@ -146,14 +203,14 @@ func (r *Router) dispatchIntent(ctx context.Context, ident *models.LineIdentity,
 			phrase = strings.TrimSpace(intent.Description)
 		}
 		if phrase == "" {
-			return "I didn't catch who paid. Try: paid from hunter scb.", nil
+			return r.parseFailMessage(ctx, lineUserID, true), nil
 		}
 		msg, handled, err := r.amendPendingFunding(ctx, ident, lineUserID, phrase)
 		if err != nil {
 			return "", err
 		}
 		if !handled {
-			return "Nothing pending to update. Send an expense first, then say paid from hunter scb.", nil
+			return "Nothing pending to update. Send an expense first, then say paid from my scb.", nil
 		}
 		return msg, nil
 	case "query_nanny_hours", "query_contributions", "query_spend", "query_recent_expenses", "query_balance", "query_savings":
@@ -225,6 +282,9 @@ func (r *Router) dispatchIntent(ctx context.Context, ident *models.LineIdentity,
 	case "help":
 		return helpMessage(), nil
 	default:
+		if r.hasPendingExpense(ctx, lineUserID) {
+			return r.parseFailMessage(ctx, lineUserID, true), nil
+		}
 		return "I didn't understand. Send a receipt photo or describe an expense. Reply help for examples.", nil
 	}
 }
@@ -240,15 +300,24 @@ func (r *Router) queueExpense(ctx context.Context, ident *models.LineIdentity, l
 	member, _ := r.linkedMember(ctx, ident)
 	members, _ := r.Svc.ListMembers(ctx)
 	accounts, _ := r.Svc.ListAccounts(ctx)
+	if phrase := strings.TrimSpace(intent.PaidFrom); phrase != "" {
+		if msg, ok, err := r.amendPendingFundingIfSameAmount(ctx, ident, lineUserID, phrase, intent.AmountTHB); err != nil {
+			return "", err
+		} else if ok {
+			return msg, nil
+		}
+	}
 	isFamily := !intent.IsSplit
 	draft := r.expenseDraft(intent.PaidFrom, isFamily, member, accounts)
 	draft.AmountSatang = int64(intent.AmountTHB * 100)
 	draft.Description = desc
 	draft.Date = expenseDate(intent.Date, now)
-	if strings.TrimSpace(intent.PaidFrom) != "" {
-		if next, ok := applyFundingPhrase(draft, intent.PaidFrom, member, members, accounts); ok {
-			draft = next
+	if phrase := strings.TrimSpace(intent.PaidFrom); phrase != "" {
+		next, ferr := resolveFundingPhrase(draft, phrase, member, members, accounts)
+		if ferr != "" {
+			return ferr, nil
 		}
+		draft = next
 	}
 	_, err := r.Svc.Repo().SavePending(ctx, lineUserID, chatID, "expense", draft, time.Now().Add(15*time.Minute))
 	if err != nil {
@@ -275,9 +344,9 @@ func (r *Router) amendPendingFunding(ctx context.Context, ident *models.LineIden
 	member, _ := r.linkedMember(ctx, ident)
 	members, _ := r.Svc.ListMembers(ctx)
 	accounts, _ := r.Svc.ListAccounts(ctx)
-	next, ok := applyFundingPhrase(d, phrase, member, members, accounts)
-	if !ok {
-		return "I didn't catch who paid. Try: paid from hunter scb, paid from family checking, or paid from personal.", true, nil
+	next, ferr := resolveFundingPhrase(d, phrase, member, members, accounts)
+	if ferr != "" {
+		return ferr, true, nil
 	}
 	if err := r.Svc.Repo().UpdatePending(ctx, id, next, time.Now().Add(15*time.Minute)); err != nil {
 		return "", true, err
