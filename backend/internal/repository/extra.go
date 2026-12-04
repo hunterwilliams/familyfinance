@@ -148,6 +148,18 @@ func (r *Repository) SavePending(ctx context.Context, lineUserID, chatID, kind s
 	return id, err
 }
 
+func (r *Repository) UpdatePending(ctx context.Context, id uuid.UUID, payload any, expires time.Time) error {
+	b, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	_, err = r.pool.Exec(ctx, `
+		UPDATE pending_confirmations SET payload = $2, expires_at = $3
+		WHERE id = $1
+	`, id, b, expires)
+	return err
+}
+
 func (r *Repository) LatestPending(ctx context.Context, lineUserID string) (id uuid.UUID, kind string, payload []byte, err error) {
 	err = r.pool.QueryRow(ctx, `
 		SELECT id, kind, payload FROM pending_confirmations

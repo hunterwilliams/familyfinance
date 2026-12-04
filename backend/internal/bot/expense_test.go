@@ -21,6 +21,21 @@ func TestParseExpenseMessage(t *testing.T) {
 	assert.Equal(t, 350.0, in.AmountTHB)
 	assert.Equal(t, "7-Eleven", in.Description)
 
+	in, ok = parseExpenseMessage("spend 878 on groceries")
+	require.True(t, ok)
+	assert.Equal(t, 878.0, in.AmountTHB)
+	assert.Equal(t, "groceries", in.Description)
+
+	in, ok = parseExpenseMessage("spend 878 on groceries paid from hunter scb")
+	require.True(t, ok)
+	assert.Equal(t, 878.0, in.AmountTHB)
+	assert.Equal(t, "groceries", in.Description)
+	assert.Equal(t, "hunter scb", in.PaidFrom)
+
+	phrase, ok := parsePaidFromFollowup("paid from hunter scb")
+	require.True(t, ok)
+	assert.Equal(t, "hunter scb", phrase)
+
 	_, ok = parseExpenseMessage("what's the spend this month")
 	assert.False(t, ok)
 

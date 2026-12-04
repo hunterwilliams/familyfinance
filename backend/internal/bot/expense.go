@@ -10,6 +10,8 @@ import (
 )
 
 var expenseRe = regexp.MustCompile(`(?i)^\s*(?:i(?:['’]?ve)?\s+|we\s+|i\s+)?(?:just\s+)?(?:spent|spend|paid|bought)\s+(?:thb\s*|฿\s*)?([0-9][0-9,]*(?:\.[0-9]+)?)\s*(?:thb|baht|฿)?(?:\s+(?:on|for)\s+|\s+)(.+?)\s*$`)
+var inlinePaidFromRe = regexp.MustCompile(`(?i)\s+paid\s+(?:from|with|using)\s+`)
+var paidFromFollowRe = regexp.MustCompile(`(?i)^\s*(?:paid\s+(?:from|with|using)|from|using)\s+(.+?)\s*$`)
 
 func parseExpenseMessage(text string) (ai.Intent, bool) {
 	m := expenseRe.FindStringSubmatch(strings.TrimSpace(text))
@@ -27,12 +29,39 @@ func parseExpenseMessage(text string) (ai.Intent, bool) {
 	if looksLikeQuestion(text) {
 		return ai.Intent{}, false
 	}
+	item, from := splitInlinePaidFrom(desc)
 	return ai.Intent{
 		Kind:        "add_expense",
 		AmountTHB:   amt,
-		Description: desc,
+		Description: item,
+		PaidFrom:    from,
 		IsJoint:     true,
 	}, true
+}
+
+func splitInlinePaidFrom(desc string) (item, paidFrom string) {
+	loc := inlinePaidFromRe.FindStringIndex(desc)
+	if loc == nil {
+		return strings.TrimSpace(desc), ""
+	}
+	item = strings.TrimSpace(desc[:loc[0]])
+	paidFrom = strings.TrimSpace(desc[loc[1]:])
+	if item == "" {
+		return strings.TrimSpace(desc), ""
+	}
+	return item, paidFrom
+}
+
+func parsePaidFromFollowup(text string) (string, bool) {
+	m := paidFromFollowRe.FindStringSubmatch(strings.TrimSpace(text))
+	if m == nil {
+		return "", false
+	}
+	phrase := strings.TrimSpace(m[1])
+	if phrase == "" {
+		return "", false
+	}
+	return phrase, true
 }
 
 func looksLikeQuestion(text string) bool {

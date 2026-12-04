@@ -134,7 +134,8 @@ hours: number if mentioned
 scope: me or all (only for query_contributions)
 
 Questions vs writes (this distinction is required):
-- Logging (writes): they report an amount they just spent, even if they say "spent". "I spent 500 on groceries", "spent 350 on 7-Eleven" → add_expense with amount_thb and description. Never query_spend if they include an amount and what it was for.
+- Logging (writes): they report an amount they just spent, even if they say "spent". "I spent 500 on groceries", "spend 878 on groceries", "spent 350 on 7-Eleven" → add_expense with amount_thb and description. Never query_spend if they include an amount and what it was for.
+- Follow-up with no amount after an expense: "paid from hunter scb", "from family checking" — set paid_from (personal if they name a person; family_checking for family/joint/SCB with no person). The Go bot applies this to the pending expense.
 - Asking (queries): no new purchase amount. "what's the spend this month", "how much did we spend", "extra hours for Nok this month", "what are my contributions / what do I need to add", "family checking balance", "savings goals", "recent expenses".
 
 query_nanny_hours: extra hours already logged (do not create hours). caregiver empty if they ask about all nannies or do not name one.

@@ -88,6 +88,17 @@ func (r *Router) HandleText(ctx context.Context, lineUserID, chatID, text, opena
 		return r.bindMember(ctx, lineUserID, strings.TrimSpace(text[4:]))
 	}
 
+	if phrase, ok := parsePaidFromFollowup(text); ok {
+		msg, handled, err := r.amendPendingFunding(ctx, ident, lineUserID, phrase)
+		if err != nil {
+			return "", err
+		}
+		if handled {
+			return msg, nil
+		}
+		return "Nothing pending to update. Send an expense first, then say paid from hunter scb.", nil
+	}
+
 	if from, ok := parsePayCommand(text); ok {
 		return r.setPayDefault(ctx, ident, from)
 	}
@@ -217,11 +228,45 @@ func (r *Router) queueExpense(ctx context.Context, ident *models.LineIdentity, l
 	draft.AmountSatang = int64(intent.AmountTHB * 100)
 	draft.Description = desc
 	draft.Date = expenseDate(intent.Date, now)
+	if strings.TrimSpace(intent.PaidFrom) != "" {
+		if next, ok := applyFundingPhrase(draft, intent.PaidFrom, member, members, accounts); ok {
+			draft = next
+		}
+	}
 	_, err := r.Svc.Repo().SavePending(ctx, lineUserID, chatID, "expense", draft, time.Now().Add(15*time.Minute))
 	if err != nil {
 		return "", err
 	}
 	return expenseConfirmMessage(intent.AmountTHB, draft, member, members, accounts), nil
+}
+
+func (r *Router) amendPendingFunding(ctx context.Context, ident *models.LineIdentity, lineUserID, phrase string) (string, bool, error) {
+	id, kind, payload, err := r.Svc.Repo().LatestPending(ctx, lineUserID)
+	if err != nil {
+		return "", false, err
+	}
+	if id == uuid.Nil {
+		return "", false, nil
+	}
+	if kind != "expense" {
+		return "There's something else waiting for yes/no. Reply yes, no, or cancel first.", true, nil
+	}
+	var d ExpenseDraft
+	if err := json.Unmarshal(payload, &d); err != nil {
+		return "Could not read pending expense.", true, nil
+	}
+	member, _ := r.linkedMember(ctx, ident)
+	members, _ := r.Svc.ListMembers(ctx)
+	accounts, _ := r.Svc.ListAccounts(ctx)
+	next, ok := applyFundingPhrase(d, phrase, member, members, accounts)
+	if !ok {
+		return "I didn't catch who paid. Try: paid from hunter scb, paid from family checking, or paid from personal.", true, nil
+	}
+	if err := r.Svc.Repo().UpdatePending(ctx, id, next, time.Now().Add(15*time.Minute)); err != nil {
+		return "", true, err
+	}
+	amount := float64(next.AmountSatang) / 100
+	return expenseConfirmMessage(amount, next, member, members, accounts), true, nil
 }
 
 func (r *Router) queueNannyHours(ctx context.Context, lineUserID, chatID string, hours nanny.HoursIntent) (string, error) {

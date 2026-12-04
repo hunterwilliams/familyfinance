@@ -21,8 +21,10 @@ const recentExpenseLimit = 6
 func helpMessage() string {
 	return "Send a receipt photo, or text like:\n" +
 		"- i spent 500 on groceries\n" +
-		"- spent 350 on 7-Eleven\n" +
+		"- spend 878 on groceries\n" +
+		"- then: paid from hunter scb\n" +
 		"- spent 350 on 7-Eleven on SCB\n" +
+		"- spend 878 on groceries paid from hunter scb\n" +
 		"- nanny come early tomorrow at 7am\n" +
 		"- nanny holiday tomorrow\n" +
 		"- nanny working tomorrow\n" +
