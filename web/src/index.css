@@ -22,10 +22,30 @@ body {
   justify-content: space-between;
 }
 
+.app-header .brand {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
 .app-header h1 {
   margin: 0;
   font-size: 1.25rem;
   font-weight: 600;
+}
+
+.app-version {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.7rem;
+  letter-spacing: 0.02em;
+  opacity: 0.7;
+}
+
+.login-card .app-version {
+  display: block;
+  margin: -0.35rem 0 0.75rem;
+  color: #5b6472;
+  opacity: 1;
 }
 
 .tabs {

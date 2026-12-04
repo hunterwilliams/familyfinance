@@ -96,11 +96,17 @@ func (r *Router) HandleText(ctx context.Context, lineUserID, chatID, text, opena
 	}
 
 	now := bangkokNow()
+	if exp, ok := parseExpenseMessage(text); ok {
+		return r.queueExpense(ctx, ident, lineUserID, chatID, exp, now)
+	}
+
 	cgs, _ := r.Svc.ListCaregivers(ctx)
 	refs := caregiverRefs(cgs)
 	paid := r.paidCalendar(ctx)
-	if hours, ok := nanny.ParseHoursMessage(text, refs, paid, now); ok {
-		return r.queueNannyHours(ctx, lineUserID, chatID, hours)
+	if !looksLikeQuestion(text) {
+		if hours, ok := nanny.ParseHoursMessage(text, refs, paid, now); ok {
+			return r.queueNannyHours(ctx, lineUserID, chatID, hours)
+		}
 	}
 
 	client := ai.New(openaiKey, openaiModel)
@@ -108,6 +114,7 @@ func (r *Router) HandleText(ctx context.Context, lineUserID, chatID, text, opena
 	if err != nil {
 		return "I could not parse that. Try: spent 200 on groceries or nanny come early tomorrow at 7am", nil
 	}
+	intent = normalizeIntent(intent, text)
 
 	switch intent.Kind {
 	case "set_pay_default":
@@ -120,34 +127,18 @@ func (r *Router) HandleText(ctx context.Context, lineUserID, chatID, text, opena
 		}
 		return r.setPayDefault(ctx, ident, from)
 	case "add_expense":
-		date := intent.Date
-		if date == "" {
-			date = now.Format("2006-01-02")
-		}
-		member, _ := r.linkedMember(ctx, ident)
-		members, _ := r.Svc.ListMembers(ctx)
-		accounts, _ := r.Svc.ListAccounts(ctx)
-		isFamily := !intent.IsSplit
-		draft := r.expenseDraft(intent.PaidFrom, isFamily, member, accounts)
-		draft.AmountSatang = int64(intent.AmountTHB * 100)
-		draft.Description = intent.Description
-		draft.Date = date
-		_, err := r.Svc.Repo().SavePending(ctx, lineUserID, chatID, "expense", draft, time.Now().Add(15*time.Minute))
-		if err != nil {
-			return "", err
-		}
-		return expenseConfirmMessage(intent.AmountTHB, draft, member, members, accounts), nil
+		return r.queueExpense(ctx, ident, lineUserID, chatID, intent, now)
+	case "query_nanny_hours", "query_contributions", "query_spend", "query_recent_expenses", "query_balance", "query_savings":
+		return r.handleQuery(ctx, ident, intent)
 	case "contribute":
 		cmd := contribAction{AmountTHB: intent.AmountTHB, Kind: models.ContributionKindCash}
 		if funding.NormalizePaidFrom(intent.PaidFrom) == funding.Personal {
 			cmd.Kind = models.ContributionKindDebt
 		}
-		if intent.Date != "" {
-			if t, err := time.Parse("2006-01-02", intent.Date); err == nil {
-				cmd.Month = t.Format("2006-01")
-			} else if _, err := time.Parse("2006-01", intent.Date); err == nil {
-				cmd.Month = intent.Date
-			}
+		if intent.Month != "" {
+			cmd.Month = monthFromIntent(intent.Month)
+		} else if intent.Date != "" {
+			cmd.Month = monthFromIntent(intent.Date)
 		}
 		if cmd.AmountTHB <= 0 {
 			cmd = contribAction{Status: true}
@@ -203,13 +194,34 @@ func (r *Router) HandleText(ctx context.Context, lineUserID, chatID, text, opena
 			d = now
 		}
 		return r.queueNannyHours(ctx, lineUserID, chatID, nanny.WorkedHolidayFor(caregiverRef(*cg), d, paid))
-	case "query_nanny_hours", "query_contributions", "query_spend", "query_recent_expenses", "query_balance", "query_savings":
-		return r.handleQuery(ctx, ident, intent)
 	case "help":
 		return helpMessage(), nil
 	default:
 		return "I didn't understand. Send a receipt photo or describe an expense. Reply help for examples.", nil
 	}
+}
+
+func (r *Router) queueExpense(ctx context.Context, ident *models.LineIdentity, lineUserID, chatID string, intent ai.Intent, now time.Time) (string, error) {
+	if intent.AmountTHB <= 0 {
+		return "I need an amount, like: spent 500 on groceries", nil
+	}
+	desc := strings.TrimSpace(intent.Description)
+	if desc == "" {
+		desc = "expense"
+	}
+	member, _ := r.linkedMember(ctx, ident)
+	members, _ := r.Svc.ListMembers(ctx)
+	accounts, _ := r.Svc.ListAccounts(ctx)
+	isFamily := !intent.IsSplit
+	draft := r.expenseDraft(intent.PaidFrom, isFamily, member, accounts)
+	draft.AmountSatang = int64(intent.AmountTHB * 100)
+	draft.Description = desc
+	draft.Date = expenseDate(intent.Date, now)
+	_, err := r.Svc.Repo().SavePending(ctx, lineUserID, chatID, "expense", draft, time.Now().Add(15*time.Minute))
+	if err != nil {
+		return "", err
+	}
+	return expenseConfirmMessage(intent.AmountTHB, draft, member, members, accounts), nil
 }
 
 func (r *Router) queueNannyHours(ctx context.Context, lineUserID, chatID string, hours nanny.HoursIntent) (string, error) {

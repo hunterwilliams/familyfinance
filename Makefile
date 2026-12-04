@@ -20,4 +20,4 @@ docker-down:
 
 # Production only — no override merge
 docker-prod:
-	docker compose -f docker-compose.yml --project-directory . up --build -d
+	GIT_COMMIT=$$(git rev-parse --short HEAD) docker compose -f docker-compose.yml --project-directory . up --build -d

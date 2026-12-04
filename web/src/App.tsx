@@ -9,6 +9,7 @@ import PantryPanel from './components/PantryPanel';
 import SettingsPanel from './components/SettingsPanel';
 import ContributionsPanel from './components/ContributionsPanel';
 import Login from './components/Login';
+import AppVersion from './components/AppVersion';
 import {
   api,
   clearToken,
@@ -100,7 +101,10 @@ export default function App() {
   return (
     <>
       <header className="app-header">
-        <h1>Family Finance</h1>
+        <div className="brand">
+          <h1>Family Finance</h1>
+          <AppVersion />
+        </div>
         <nav className="tabs">
           {(['transactions', 'settlement', 'contributions', 'balance', 'goals', 'nanny', 'lists', 'pantry', 'settings'] as Tab[]).map((t) => (
             <button key={t} type="button" className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>

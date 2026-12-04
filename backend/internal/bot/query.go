@@ -20,6 +20,7 @@ const recentExpenseLimit = 6
 
 func helpMessage() string {
 	return "Send a receipt photo, or text like:\n" +
+		"- i spent 500 on groceries\n" +
 		"- spent 350 on 7-Eleven\n" +
 		"- spent 350 on 7-Eleven on SCB\n" +
 		"- nanny come early tomorrow at 7am\n" +
@@ -53,7 +54,7 @@ func monthFromIntent(date string) string {
 }
 
 func (r *Router) handleQuery(ctx context.Context, ident *models.LineIdentity, intent ai.Intent) (string, error) {
-	month := monthFromIntent(intent.Date)
+	month := queryMonth(intent)
 	switch intent.Kind {
 	case "query_nanny_hours":
 		return r.queryNannyHours(ctx, month, intent.Caregiver)

@@ -104,6 +104,7 @@ type Intent struct {
 	EndTime     string  `json:"end_time"`
 	Hours       float64 `json:"hours"`
 	Scope       string  `json:"scope"`
+	Month       string  `json:"month"`
 }
 
 type ReceiptFields struct {
@@ -125,15 +126,16 @@ is_split: true only if they want to split between members (owes me half, 50/50, 
 is_joint: true unless is_split is true
 paid_from: empty to use the sender's saved default; or family_checking (joint/family/SCB family account); family_credit (KTC / family credit); personal (I paid / my card)
 For set_pay_default: paid_from must be family_checking or personal (their new default for future expenses)
-date: YYYY-MM-DD if a day is mentioned (tomorrow/tmrw = next calendar day in Asia/Bangkok); YYYY-MM if only a month is mentioned; else empty (current month in Asia/Bangkok)
+date: YYYY-MM-DD if a specific day is mentioned (tomorrow/tmrw = next calendar day in Asia/Bangkok); empty if none (today for writes)
+month: YYYY-MM only for queries when they name a month; else empty (current month). Never put YYYY-MM in date.
 caregiver: nanny name if relevant; use the known name when the message says nanny; empty for all nannies on a query
 start_time, end_time: HH:MM 24h
 hours: number if mentioned
 scope: me or all (only for query_contributions)
 
-Questions vs writes:
-- Logging (writes): they state an amount plus what they bought, or they log nanny extra time / holiday, or they record a contribution they already paid. Examples: "spent 350 on 7-Eleven", "nanny come early tomorrow at 7am", "I contributed 5000".
-- Asking (queries): they want a total, remaining amount, extra hours, balance, savings, or recent list. Examples: "what's the spend this month", "extra hours for Nok this month", "what are my contributions / what do I need to add", "family checking balance", "savings goals", "recent expenses".
+Questions vs writes (this distinction is required):
+- Logging (writes): they report an amount they just spent, even if they say "spent". "I spent 500 on groceries", "spent 350 on 7-Eleven" → add_expense with amount_thb and description. Never query_spend if they include an amount and what it was for.
+- Asking (queries): no new purchase amount. "what's the spend this month", "how much did we spend", "extra hours for Nok this month", "what are my contributions / what do I need to add", "family checking balance", "savings goals", "recent expenses".
 
 query_nanny_hours: extra hours already logged (do not create hours). caregiver empty if they ask about all nannies or do not name one.
 query_contributions: remaining vs paid. scope=me for my/I/what do I need to add; scope=all for everyone / who still owes.

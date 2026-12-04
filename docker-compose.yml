@@ -19,6 +19,8 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
+      args:
+        GIT_COMMIT: ${SOURCE_COMMIT:-${COMMIT_SHA:-${GIT_COMMIT:-dev}}}
     restart: unless-stopped
     depends_on:
       db:
@@ -38,6 +40,7 @@ services:
       LINE_LOGIN_CALLBACK_URL: ${LINE_LOGIN_CALLBACK_URL:-http://localhost:3000/callback}
       LINE_CHANNEL_SECRET: ${LINE_CHANNEL_SECRET:-}
       LINE_CHANNEL_ACCESS_TOKEN: ${LINE_CHANNEL_ACCESS_TOKEN:-}
+      GIT_COMMIT: ${SOURCE_COMMIT:-${COMMIT_SHA:-${GIT_COMMIT:-}}}
       RECEIPTS_DIR: /app/data/receipts
       MIGRATIONS_PATH: /app/migrations
     volumes:

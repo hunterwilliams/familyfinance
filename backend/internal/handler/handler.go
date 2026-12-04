@@ -17,6 +17,7 @@ import (
 	"github.com/hunterwilliams/familyfinance/internal/models"
 	"github.com/hunterwilliams/familyfinance/internal/repository"
 	"github.com/hunterwilliams/familyfinance/internal/service"
+	"github.com/hunterwilliams/familyfinance/internal/version"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -141,7 +142,7 @@ func (h *Handler) authMiddleware() gin.HandlerFunc {
 }
 
 func (h *Handler) health(c *gin.Context) {
-	c.JSON(http.StatusOK, gin.H{"status": "ok"})
+	c.JSON(http.StatusOK, gin.H{"status": "ok", "commit": version.Current()})
 }
 
 func (h *Handler) listMembers(c *gin.Context) {

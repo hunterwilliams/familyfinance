@@ -20,6 +20,10 @@ export default defineConfig(({ mode }) => {
       // Bind mounts on macOS don't emit inotify events into Linux containers.
       watch: inDocker ? { usePolling: true, interval: 1000 } : undefined,
       proxy: {
+        '/health': {
+          target: apiTarget,
+          changeOrigin: true,
+        },
         '/api': {
           target: apiTarget,
           changeOrigin: true,

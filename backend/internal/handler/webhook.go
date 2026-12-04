@@ -9,6 +9,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/hunterwilliams/familyfinance/internal/bot"
 	"github.com/hunterwilliams/familyfinance/internal/linebot"
+	"github.com/rs/zerolog/log"
 )
 
 func (h *Handler) lineWebhook(c *gin.Context) {
@@ -81,6 +82,7 @@ func (h *Handler) lineWebhook(c *gin.Context) {
 			reply = "Send a photo or a text expense."
 		}
 		if err != nil {
+			log.Error().Err(err).Str("user", userID).Msg("line bot handler")
 			reply = "Something went wrong."
 		}
 		if ev.ReplyToken != "" && reply != "" {

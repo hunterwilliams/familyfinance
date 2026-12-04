@@ -260,6 +260,7 @@ export interface ReceiptParse {
 
 export const api = {
   skipAuth: SKIP_AUTH,
+  getHealth: () => request<{ status: string; commit: string }>('/health'),
   devLogin: () => request<{ token: string; user: AuthUser }>('/api/v1/auth/dev-login', { method: 'POST' }),
   me: () => request<AuthUser>('/api/v1/auth/me'),
   linkMember: (member_id: string) =>

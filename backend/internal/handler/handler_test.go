@@ -27,6 +27,7 @@ func TestHealth(t *testing.T) {
 	var body map[string]string
 	assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
 	assert.Equal(t, "ok", body["status"])
+	assert.NotEmpty(t, body["commit"])
 }
 
 func TestAuthMiddlewareRequiresJWT(t *testing.T) {

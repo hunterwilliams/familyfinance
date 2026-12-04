@@ -1,0 +1,124 @@
+package bot
+
+import (
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/hunterwilliams/familyfinance/internal/ai"
+)
+
+var expenseRe = regexp.MustCompile(`(?i)^\s*(?:i(?:['’]?ve)?\s+|we\s+|i\s+)?(?:just\s+)?(?:spent|spend|paid|bought)\s+(?:thb\s*|฿\s*)?([0-9][0-9,]*(?:\.[0-9]+)?)\s*(?:thb|baht|฿)?(?:\s+(?:on|for)\s+|\s+)(.+?)\s*$`)
+
+func parseExpenseMessage(text string) (ai.Intent, bool) {
+	m := expenseRe.FindStringSubmatch(strings.TrimSpace(text))
+	if m == nil {
+		return ai.Intent{}, false
+	}
+	amt, err := strconv.ParseFloat(strings.ReplaceAll(m[1], ",", ""), 64)
+	if err != nil || amt <= 0 {
+		return ai.Intent{}, false
+	}
+	desc := strings.TrimSpace(m[2])
+	if desc == "" {
+		return ai.Intent{}, false
+	}
+	if looksLikeQuestion(text) {
+		return ai.Intent{}, false
+	}
+	return ai.Intent{
+		Kind:        "add_expense",
+		AmountTHB:   amt,
+		Description: desc,
+		IsJoint:     true,
+	}, true
+}
+
+func looksLikeQuestion(text string) bool {
+	s := strings.ToLower(strings.TrimSpace(text))
+	s = strings.TrimPrefix(s, "hey ")
+	s = strings.TrimPrefix(s, "please ")
+	switch {
+	case strings.HasPrefix(s, "what"),
+		strings.HasPrefix(s, "whats"),
+		strings.HasPrefix(s, "how's"),
+		strings.HasPrefix(s, "hows"),
+		strings.HasPrefix(s, "how much"),
+		strings.HasPrefix(s, "how many"),
+		strings.HasPrefix(s, "show "),
+		strings.HasPrefix(s, "tell me"),
+		strings.HasPrefix(s, "do i"),
+		strings.HasPrefix(s, "did we"),
+		strings.HasPrefix(s, "did i"):
+		return true
+	}
+	return strings.Contains(s, "?")
+}
+
+func looksLikeLoggedExpense(text string, amount float64) bool {
+	if amount <= 0 {
+		return false
+	}
+	if looksLikeQuestion(text) {
+		return false
+	}
+	lower := strings.ToLower(text)
+	if !strings.Contains(lower, "spent") && !strings.Contains(lower, "spend") && !strings.Contains(lower, "paid") && !strings.Contains(lower, "bought") {
+		return false
+	}
+	return strings.Contains(lower, " on ") || strings.Contains(lower, " for ")
+}
+
+func normalizeIntent(in ai.Intent, text string) ai.Intent {
+	in.Kind = strings.ToLower(strings.TrimSpace(in.Kind))
+	if looksLikeLoggedExpense(text, in.AmountTHB) {
+		in.Kind = "add_expense"
+		if strings.TrimSpace(in.Description) == "" {
+			if parsed, ok := parseExpenseMessage(text); ok {
+				in.Description = parsed.Description
+				in.AmountTHB = parsed.AmountTHB
+			}
+		}
+	}
+	if looksLikeQuestion(text) && in.AmountTHB <= 0 {
+		switch in.Kind {
+		case "nanny_hours", "nanny_holiday", "nanny_worked_holiday":
+			in.Kind = "query_nanny_hours"
+		case "add_expense":
+			in.Kind = "query_spend"
+		case "contribute":
+			in.Kind = "query_contributions"
+		}
+	}
+	if in.Kind == "add_expense" && in.AmountTHB <= 0 {
+		if parsed, ok := parseExpenseMessage(text); ok {
+			return parsed
+		}
+	}
+	return in
+}
+
+func expenseDate(intentDate string, now time.Time) string {
+	s := strings.TrimSpace(intentDate)
+	if s == "" {
+		return now.Format("2006-01-02")
+	}
+	if _, err := time.Parse("2006-01-02", s); err == nil {
+		return s
+	}
+	if t, err := time.Parse("2006-01", s); err == nil {
+		if t.Year() == now.Year() && t.Month() == now.Month() {
+			return now.Format("2006-01-02")
+		}
+		return time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, now.Location()).Format("2006-01-02")
+	}
+	return now.Format("2006-01-02")
+}
+
+func queryMonth(in ai.Intent) string {
+	if strings.TrimSpace(in.Month) != "" {
+		return monthFromIntent(in.Month)
+	}
+	return monthFromIntent(in.Date)
+}

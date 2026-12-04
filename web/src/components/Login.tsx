@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api, setToken } from '../api';
+import AppVersion from './AppVersion';
 
 export default function Login({ onLoggedIn }: { onLoggedIn: () => void }) {
   const [error, setError] = useState('');
@@ -23,6 +24,7 @@ export default function Login({ onLoggedIn }: { onLoggedIn: () => void }) {
     <div className="login-wrap">
       <div className="panel login-card">
         <h1>Family Finance</h1>
+        <AppVersion />
         <p>Sign in to manage household spending.</p>
         <a className="line-btn" href="/api/v1/auth/line/start">Log in with LINE</a>
         {api.skipAuth && (
