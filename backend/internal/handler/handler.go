@@ -15,6 +15,7 @@ import (
 	"github.com/hunterwilliams/familyfinance/internal/config"
 	"github.com/hunterwilliams/familyfinance/internal/domain/tz"
 	"github.com/hunterwilliams/familyfinance/internal/models"
+	"github.com/hunterwilliams/familyfinance/internal/repository"
 	"github.com/hunterwilliams/familyfinance/internal/service"
 	"github.com/jackc/pgx/v5"
 )
@@ -645,6 +646,9 @@ func (h *Handler) contributionReport(c *gin.Context) {
 	month := c.Query("month")
 	if month == "" {
 		month = tz.Month()
+	} else if _, err := repository.ParseMonth(month); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
 	}
 	report, err := h.svc.ContributionReport(c.Request.Context(), month)
 	if err != nil {

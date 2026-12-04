@@ -228,6 +228,14 @@ func TestHistorySumsEachMonth(t *testing.T) {
 	assert.Equal(t, int64(24_000_00), hist[1].OutstandingSatang)
 }
 
+func TestFirstOfMonthKeepsLocalCalendarDate(t *testing.T) {
+	loc := time.FixedZone("ICT", 7*3600)
+	got := contribution.FirstOfMonth(time.Date(2026, 11, 1, 0, 0, 0, 0, loc))
+	assert.Equal(t, 2026, got.Year())
+	assert.Equal(t, time.November, got.Month())
+	assert.Equal(t, time.UTC, got.Location())
+}
+
 func TestZeroStartUsesNowMonth(t *testing.T) {
 	rows := contribution.Build(contribution.Input{
 		Members:       []contribution.MemberConfig{{ID: "a"}},

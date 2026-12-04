@@ -20,12 +20,7 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-func (h *Handler) getSettings(c *gin.Context) {
-	s, err := h.svc.GetSettings(c.Request.Context())
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
+func (h *Handler) applyEnvHasFlags(s *models.HouseholdSettings) {
 	if h.cfg.OpenAIAPIKey != "" {
 		s.HasOpenAIKey = true
 	}
@@ -35,6 +30,15 @@ func (h *Handler) getSettings(c *gin.Context) {
 	if h.cfg.LineChannelAccessToken != "" {
 		s.HasLineToken = true
 	}
+}
+
+func (h *Handler) getSettings(c *gin.Context) {
+	s, err := h.svc.GetSettings(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	h.applyEnvHasFlags(&s)
 	c.JSON(http.StatusOK, s)
 }
 
@@ -85,6 +89,7 @@ func (h *Handler) patchSettings(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
+	h.applyEnvHasFlags(&s)
 	c.JSON(http.StatusOK, s)
 }
 

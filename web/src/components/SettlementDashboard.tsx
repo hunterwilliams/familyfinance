@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, formatTHB, type Account, type Member, type SettlementReport } from '../api';
-import { bangkokDate, bangkokMonth } from '../dates';
+import { bangkokDate, bangkokMonth, parseMonthInput } from '../dates';
 
 interface Props {
   members: Member[];
@@ -133,7 +133,14 @@ export default function SettlementDashboard({ members, accounts }: Props) {
           <div className="toolbar">
             <label>
               Month{' '}
-              <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} />
+              <input
+                type="month"
+                value={month}
+                onChange={(e) => {
+                  const next = parseMonthInput(e.target.value);
+                  if (next) setMonth(next);
+                }}
+              />
             </label>
           </div>
           <div className="stat-grid" style={{ marginBottom: '1.5rem' }}>

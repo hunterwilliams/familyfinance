@@ -61,8 +61,8 @@ type Input struct {
 }
 
 func FirstOfMonth(t time.Time) time.Time {
-	t = t.UTC()
-	return time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, time.UTC)
+	y, m, _ := t.Date()
+	return time.Date(y, m, 1, 0, 0, 0, 0, time.UTC)
 }
 
 func MonthsInclusive(start, end time.Time) []time.Time {
@@ -106,7 +106,7 @@ func Outstanding(desired, cash, debt int64) (outstanding, overpaid int64) {
 func TargetFor(targets []MonthTarget, memberID string, month time.Time) *int64 {
 	m := FirstOfMonth(month)
 	for _, t := range targets {
-		if t.MemberID == memberID && FirstOfMonth(t.Month) == m {
+		if t.MemberID == memberID && FirstOfMonth(t.Month).Equal(m) {
 			v := t.AmountSatang
 			return &v
 		}
@@ -245,7 +245,7 @@ func monthTotals(lines []Line, memberID string, month time.Time) (cash, debt int
 		if l.MemberID != memberID {
 			continue
 		}
-		if FirstOfMonth(l.Month) != m {
+		if !FirstOfMonth(l.Month).Equal(m) {
 			continue
 		}
 		if l.Kind == KindDebt {

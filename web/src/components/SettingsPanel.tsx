@@ -174,6 +174,11 @@ export default function SettingsPanel({ members, accounts, onAccountsChanged, on
 
   const personalMethods = accounts.filter((a) => a.member_id);
   const memberName = (id?: string) => members.find((m) => m.id === id)?.name || 'Unknown';
+  const secretStatus = (hasValue: boolean | undefined) => (
+    <span className={`secret-status ${hasValue ? 'has-value' : 'no-value'}`}>
+      {hasValue ? 'This has a value' : 'No value saved'}
+    </span>
+  );
 
   return (
     <div className="panel">
@@ -251,8 +256,8 @@ export default function SettingsPanel({ members, accounts, onAccountsChanged, on
           <button type="button" onClick={saveModel} disabled={!model.trim()}>Save model</button>
           <button type="button" className="secondary" onClick={checkModel}>Check model</button>
         </div>
-        <label>AI API key {s?.has_openai_key ? '(set)' : '(not set)'}
-          <input type="password" placeholder="sk-or-..., sk-..., or xai-..." value={openai} onChange={(e) => setOpenai(e.target.value)} autoComplete="off" />
+        <label>AI API key {secretStatus(s?.has_openai_key)}
+          <input type="password" placeholder={s?.has_openai_key ? 'Leave blank — current value is kept' : 'sk-or-..., sk-..., or xai-...'} value={openai} onChange={(e) => setOpenai(e.target.value)} autoComplete="off" />
         </label>
         <div className="btn-row">
           <button type="button" onClick={saveKey} disabled={!openai.trim()}>Save API key</button>
@@ -263,11 +268,11 @@ export default function SettingsPanel({ members, accounts, onAccountsChanged, on
       <h3 style={{ fontSize: '0.95rem', marginTop: '1.5rem' }}>LINE messaging</h3>
       <p className="muted">Used by the bot to reply in LINE. Test checks the access token, friend count when available, and how many people have already messaged the bot.</p>
       <div className="form-col">
-        <label>Channel secret {s?.has_line_secret ? '(set)' : '(not set)'}
-          <input type="password" value={lineSecret} onChange={(e) => setLineSecret(e.target.value)} autoComplete="off" />
+        <label>Channel secret {secretStatus(s?.has_line_secret)}
+          <input type="password" placeholder={s?.has_line_secret ? 'Leave blank — current value is kept' : 'Channel secret'} value={lineSecret} onChange={(e) => setLineSecret(e.target.value)} autoComplete="off" />
         </label>
-        <label>Access token {s?.has_line_token ? '(set)' : '(not set)'}
-          <input type="password" value={lineToken} onChange={(e) => setLineToken(e.target.value)} autoComplete="off" />
+        <label>Access token {secretStatus(s?.has_line_token)}
+          <input type="password" placeholder={s?.has_line_token ? 'Leave blank — current value is kept' : 'Channel access token'} value={lineToken} onChange={(e) => setLineToken(e.target.value)} autoComplete="off" />
         </label>
         <div className="btn-row">
           <button type="button" onClick={saveLine} disabled={!lineSecret.trim() && !lineToken.trim()}>Save LINE</button>

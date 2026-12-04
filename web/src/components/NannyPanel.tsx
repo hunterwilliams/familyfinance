@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, formatTHB, thbToSatang, type Caregiver, type HourEntry, type PaidHoliday } from '../api';
-import { bangkokDate, bangkokMonth } from '../dates';
+import { bangkokDate, bangkokMonth, parseMonthInput } from '../dates';
 
 const WEEKDAYS = [
   { id: 1, label: 'Mon' },
@@ -254,7 +254,14 @@ export default function NannyPanel() {
           {error && <p className="error">{error}</p>}
           {msg && <p className="success">{msg}</p>}
           <div className="toolbar">
-            <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} />
+            <input
+              type="month"
+              value={month}
+              onChange={(e) => {
+                const next = parseMonthInput(e.target.value);
+                if (next) setMonth(next);
+              }}
+            />
           </div>
           <div className="stat-grid">
             {totals.map(({ c, extra, holiday, net, cost }) => (

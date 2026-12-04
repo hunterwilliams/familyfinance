@@ -7,7 +7,7 @@ import {
   type ContributionReport,
   type Member,
 } from '../api';
-import { bangkokMonth } from '../dates';
+import { bangkokMonth, parseMonthInput } from '../dates';
 
 interface Props {
   members: Member[];
@@ -35,11 +35,12 @@ export default function ContributionsPanel({ members, accounts }: Props) {
 
   const load = async (m = month) => {
     const r = await api.getContributionReport(m);
+    setError('');
     setReport(r);
     setDefaultTHB(String(r.default_monthly_contribution_satang / 100));
     setStartMonth(r.start_month || '');
     const next: Record<string, string> = {};
-    for (const row of r.members) {
+    for (const row of r.members ?? []) {
       next[row.member_id] = String(row.desired_satang / 100);
     }
     setDrafts(next);
@@ -158,7 +159,14 @@ export default function ContributionsPanel({ members, accounts }: Props) {
       <div className="toolbar">
         <label>
           Month{' '}
-          <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} />
+          <input
+            type="month"
+            value={month}
+            onChange={(e) => {
+              const next = parseMonthInput(e.target.value);
+              if (next) setMonth(next);
+            }}
+          />
         </label>
       </div>
 
@@ -168,7 +176,18 @@ export default function ContributionsPanel({ members, accounts }: Props) {
         <div className="toolbar" style={{ marginBottom: 0 }}>
           <label>
             Start tracking{' '}
-            <input type="month" value={startMonth} onChange={(e) => setStartMonth(e.target.value)} />
+            <input
+              type="month"
+              value={startMonth}
+              onChange={(e) => {
+                if (e.target.value === '') {
+                  setStartMonth('');
+                  return;
+                }
+                const next = parseMonthInput(e.target.value);
+                if (next) setStartMonth(next);
+              }}
+            />
           </label>
           <label>
             Default per member (THB){' '}
@@ -243,7 +262,7 @@ export default function ContributionsPanel({ members, accounts }: Props) {
               </tr>
             </thead>
             <tbody>
-              {report.members.map((row) => (
+              {(report.members ?? []).map((row) => (
                 <tr key={row.member_id}>
                   <td>
                     {memberMap[row.member_id] || row.member_id}
@@ -331,11 +350,11 @@ export default function ContributionsPanel({ members, accounts }: Props) {
           )}
 
           <h3>{month} line items</h3>
-          {report.lines.length === 0 ? (
+          {(report.lines ?? []).length === 0 ? (
             <p className="muted">No contributions recorded this month.</p>
           ) : (
             <ul className="debt-list">
-              {report.lines.map((line) => (
+              {(report.lines ?? []).map((line) => (
                 <li key={line.id} style={{ display: 'flex', justifyContent: 'space-between', gap: '0.75rem' }}>
                   <span>
                     <strong>{memberMap[line.member_id] || line.member_id}</strong>
@@ -354,7 +373,7 @@ export default function ContributionsPanel({ members, accounts }: Props) {
           )}
 
           <h3>Month breakdown</h3>
-          {report.history.length === 0 ? (
+          {(report.history ?? []).length === 0 ? (
             <p className="muted">Set a default and start month to see history.</p>
           ) : (
             <table className="contrib-table">
@@ -368,11 +387,14 @@ export default function ContributionsPanel({ members, accounts }: Props) {
                 </tr>
               </thead>
               <tbody>
-                {report.history.map((h) => (
+                {(report.history ?? []).map((h) => (
                   <tr
                     key={h.month}
                     className={h.month === month ? 'contrib-row-active' : undefined}
-                    onClick={() => setMonth(h.month)}
+                    onClick={() => {
+                      const next = parseMonthInput(h.month);
+                      if (next) setMonth(next);
+                    }}
                     style={{ cursor: 'pointer' }}
                   >
                     <td>{h.month}</td>

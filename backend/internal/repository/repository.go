@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -626,9 +627,19 @@ func (r *Repository) SeedDefaults(ctx context.Context, householdID uuid.UUID) er
 }
 
 func ParseMonth(s string) (time.Time, error) {
+	s = strings.TrimSpace(s)
+	if len(s) >= 10 && s[4] == '-' && s[7] == '-' {
+		s = s[:7]
+	}
 	t, err := time.Parse("2006-01", s)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("invalid month format, use YYYY-MM: %w", err)
+		return time.Time{}, fmt.Errorf("invalid month format, use YYYY-MM")
+	}
+	if t.Year() >= 2400 {
+		t = time.Date(t.Year()-543, t.Month(), 1, 0, 0, 0, 0, time.UTC)
+	}
+	if y := t.Year(); y < 2000 || y > 2100 {
+		return time.Time{}, fmt.Errorf("invalid month: year out of range")
 	}
 	return t, nil
 }

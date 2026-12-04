@@ -322,6 +322,23 @@ main {
   padding: 0 0.35rem;
   font-size: 0.75rem;
 }
+.secret-status {
+  display: inline-block;
+  margin-left: 0.4rem;
+  border-radius: 999px;
+  padding: 0.1rem 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  vertical-align: middle;
+}
+.secret-status.has-value {
+  background: #ecfdf5;
+  color: #047857;
+}
+.secret-status.no-value {
+  background: #f3f4f6;
+  color: #6b7280;
+}
 .form-col { display: flex; flex-direction: column; gap: 0.75rem; max-width: 420px; }
 .form-col label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.875rem; }
 .form-col input { padding: 0.45rem 0.75rem; border: 1px solid #d1d5db; border-radius: 6px; }
