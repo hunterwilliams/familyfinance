@@ -88,17 +88,6 @@ func (r *Router) HandleText(ctx context.Context, lineUserID, chatID, text, opena
 		return r.bindMember(ctx, lineUserID, strings.TrimSpace(text[4:]))
 	}
 
-	if phrase, ok := parsePaidFromFollowup(text); ok {
-		msg, handled, err := r.amendPendingFunding(ctx, ident, lineUserID, phrase)
-		if err != nil {
-			return "", err
-		}
-		if handled {
-			return msg, nil
-		}
-		return "Nothing pending to update. Send an expense first, then say paid from hunter scb.", nil
-	}
-
 	if from, ok := parsePayCommand(text); ok {
 		return r.setPayDefault(ctx, ident, from)
 	}
@@ -107,26 +96,38 @@ func (r *Router) HandleText(ctx context.Context, lineUserID, chatID, text, opena
 	}
 
 	now := bangkokNow()
-	if exp, ok := parseExpenseMessage(text); ok {
-		return r.queueExpense(ctx, ident, lineUserID, chatID, exp, now)
-	}
-
 	cgs, _ := r.Svc.ListCaregivers(ctx)
 	refs := caregiverRefs(cgs)
 	paid := r.paidCalendar(ctx)
-	if !looksLikeQuestion(text) {
-		if hours, ok := nanny.ParseHoursMessage(text, refs, paid, now); ok {
-			return r.queueNannyHours(ctx, lineUserID, chatID, hours)
-		}
+	pendingExpense := r.hasPendingExpense(ctx, lineUserID)
+
+	if intent, ok := ParseDeterministic(text, ParseHints{
+		PendingExpense: pendingExpense,
+		NannyRefs:      refs,
+		PaidHolidays:   paid,
+		Now:            now,
+	}); ok {
+		return r.dispatchIntent(ctx, ident, lineUserID, chatID, intent, now, cgs, paid)
 	}
 
+	lx := LexMessage(text)
+	hints := lx.ToolHints(pendingExpense)
+	hints.ExtraContext = nannyContext(cgs)
 	client := ai.New(openaiKey, openaiModel)
-	intent, err := client.ParseIntent(ctx, text, nannyContext(cgs))
+	intent, err := client.CompleteWithTools(ctx, text, hints)
 	if err != nil {
 		return "I could not parse that. Try: spent 200 on groceries or nanny come early tomorrow at 7am", nil
 	}
 	intent = normalizeIntent(intent, text)
+	return r.dispatchIntent(ctx, ident, lineUserID, chatID, intent, now, cgs, paid)
+}
 
+func (r *Router) hasPendingExpense(ctx context.Context, lineUserID string) bool {
+	id, kind, _, err := r.Svc.Repo().LatestPending(ctx, lineUserID)
+	return err == nil && id != uuid.Nil && kind == "expense"
+}
+
+func (r *Router) dispatchIntent(ctx context.Context, ident *models.LineIdentity, lineUserID, chatID string, intent ai.Intent, now time.Time, cgs []models.Caregiver, paid []nanny.CalendarHoliday) (string, error) {
 	switch intent.Kind {
 	case "set_pay_default":
 		from := funding.NormalizePaidFrom(intent.PaidFrom)
@@ -139,6 +140,22 @@ func (r *Router) HandleText(ctx context.Context, lineUserID, chatID, text, opena
 		return r.setPayDefault(ctx, ident, from)
 	case "add_expense":
 		return r.queueExpense(ctx, ident, lineUserID, chatID, intent, now)
+	case "amend_funding":
+		phrase := strings.TrimSpace(intent.PaidFrom)
+		if phrase == "" {
+			phrase = strings.TrimSpace(intent.Description)
+		}
+		if phrase == "" {
+			return "I didn't catch who paid. Try: paid from hunter scb.", nil
+		}
+		msg, handled, err := r.amendPendingFunding(ctx, ident, lineUserID, phrase)
+		if err != nil {
+			return "", err
+		}
+		if !handled {
+			return "Nothing pending to update. Send an expense first, then say paid from hunter scb.", nil
+		}
+		return msg, nil
 	case "query_nanny_hours", "query_contributions", "query_spend", "query_recent_expenses", "query_balance", "query_savings":
 		return r.handleQuery(ctx, ident, intent)
 	case "contribute":

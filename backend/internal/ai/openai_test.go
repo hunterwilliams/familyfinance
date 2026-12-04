@@ -71,3 +71,38 @@ func TestCheckModel(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not-a-model")
 }
+
+func TestCompleteWithTools(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/chat/completions", r.URL.Path)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"tool_calls":[{"function":{"name":"add_expense","arguments":"{\"amount_thb\":878,\"description\":\"groceries\"}"}}]}}]}`))
+	}))
+	defer srv.Close()
+
+	c := NewWithBase("sk-test", "gpt-4o", srv.URL)
+	in, err := c.CompleteWithTools(context.Background(), "coffee run 878 groceries", ToolHints{HasAmount: true})
+	require.NoError(t, err)
+	assert.Equal(t, "add_expense", in.Kind)
+	assert.Equal(t, 878.0, in.AmountTHB)
+	assert.Equal(t, "groceries", in.Description)
+	assert.True(t, in.IsJoint)
+}
+
+func TestIntentFromTool(t *testing.T) {
+	in := IntentFromTool("query_spend", `{"month":"2026-12"}`)
+	assert.Equal(t, "query_spend", in.Kind)
+	assert.Equal(t, "2026-12", in.Month)
+}
+
+func TestCompleteWithToolsNoCallIsOther(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"hello"}}]}`))
+	}))
+	defer srv.Close()
+	c := NewWithBase("sk-test", "gpt-4o", srv.URL)
+	in, err := c.CompleteWithTools(context.Background(), "asdf", ToolHints{})
+	require.NoError(t, err)
+	assert.Equal(t, "other", in.Kind)
+}

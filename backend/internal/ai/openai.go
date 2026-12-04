@@ -115,64 +115,18 @@ type ReceiptFields struct {
 	NamesVisible  []string `json:"names_visible"`
 }
 
-func (c *Client) ParseIntent(ctx context.Context, text string, extraContext string) (Intent, error) {
-	prompt := `You extract household finance intents from English messages.
-Every expense is a family household expense unless they explicitly ask to split the bill between people.
-Return JSON only with fields:
-kind: one of add_expense, set_pay_default, contribute, nanny_hours, nanny_holiday, nanny_worked_holiday, query_nanny_hours, query_contributions, query_spend, query_recent_expenses, query_balance, query_savings, confirm, cancel, help, other
-amount_thb: number
-description: string
-is_split: true only if they want to split between members (owes me half, 50/50, her share). otherwise false
-is_joint: true unless is_split is true
-paid_from: empty to use the sender's saved default; or family_checking (joint/family/SCB family account); family_credit (KTC / family credit); personal (I paid / my card)
-For set_pay_default: paid_from must be family_checking or personal (their new default for future expenses)
-date: YYYY-MM-DD if a specific day is mentioned (tomorrow/tmrw = next calendar day in Asia/Bangkok); empty if none (today for writes)
-month: YYYY-MM only for queries when they name a month; else empty (current month). Never put YYYY-MM in date.
-caregiver: nanny name if relevant; use the known name when the message says nanny; empty for all nannies on a query
-start_time, end_time: HH:MM 24h
-hours: number if mentioned
-scope: me or all (only for query_contributions)
-
-Questions vs writes (this distinction is required):
-- Logging (writes): they report an amount they just spent, even if they say "spent". "I spent 500 on groceries", "spend 878 on groceries", "spent 350 on 7-Eleven" → add_expense with amount_thb and description. Never query_spend if they include an amount and what it was for.
-- Follow-up with no amount after an expense: "paid from hunter scb", "from family checking" — set paid_from (personal if they name a person; family_checking for family/joint/SCB with no person). The Go bot applies this to the pending expense.
-- Asking (queries): no new purchase amount. "what's the spend this month", "how much did we spend", "extra hours for Nok this month", "what are my contributions / what do I need to add", "family checking balance", "savings goals", "recent expenses".
-
-query_nanny_hours: extra hours already logged (do not create hours). caregiver empty if they ask about all nannies or do not name one.
-query_contributions: remaining vs paid. scope=me for my/I/what do I need to add; scope=all for everyone / who still owes.
-query_spend: family/joint household spend total for the month (not a new expense).
-query_recent_expenses: last few family/joint expenses (not a new expense).
-query_balance: family SCB / checking effective balance.
-query_savings: savings goals progress.
-
-For contribute: they paid their household contribution. amount_thb is the amount. paid_from personal or debt/credit → treat as paid via debt (set paid_from to personal); family/cash/SCB → family_checking. date YYYY-MM-DD if a month is mentioned, else empty (current month). If they only ask what they owe or what to add, use query_contributions not contribute.
-
-For nanny_hours extra pay only (not the usual shift):
-- come early at a time: start_time = arrival, leave end_time empty
-- stay late until a time: end_time = leave time, leave start_time empty
-- an explicit extra range: set both start_time and end_time
-
-For nanny_holiday: they take a usual work day off (personal day off). Set caregiver and date only. Paid Thai government holidays do not create hours owed.
-For nanny_worked_holiday: they work on a paid government holiday and should be paid the usual shift as extra. Set caregiver and date.
-
-`
-	if strings.TrimSpace(extraContext) != "" {
-		prompt += extraContext + "\n\n"
-	}
-	prompt += "Message: " + text
-
-	raw, err := c.chat(ctx, []map[string]any{
-		{"role": "system", "content": "Return JSON only."},
-		{"role": "user", "content": prompt},
-	})
+func (c *Client) CompleteWithTools(ctx context.Context, text string, hints ToolHints) (Intent, error) {
+	res, err := c.complete(ctx, []map[string]any{
+		{"role": "system", "content": toolSystemPrompt(hints)},
+		{"role": "user", "content": text},
+	}, BotTools())
 	if err != nil {
 		return Intent{}, err
 	}
-	var in Intent
-	if err := json.Unmarshal([]byte(extractJSON(raw)), &in); err != nil {
-		return Intent{Kind: "other", Description: text}, nil
+	if res.ToolName != "" {
+		return IntentFromTool(res.ToolName, res.ToolArgs), nil
 	}
-	return in, nil
+	return Intent{Kind: "other", Description: text}, nil
 }
 
 func (c *Client) ParseReceiptImage(ctx context.Context, imageBase64, mime string, memberHint string) (ReceiptFields, error) {
@@ -269,45 +223,75 @@ func modelListed(ids []string, model string) bool {
 	return false
 }
 
+type chatResult struct {
+	Content  string
+	ToolName string
+	ToolArgs string
+}
+
 func (c *Client) chat(ctx context.Context, messages []map[string]any) (string, error) {
+	res, err := c.complete(ctx, messages, nil)
+	if err != nil {
+		return "", err
+	}
+	return res.Content, nil
+}
+
+func (c *Client) complete(ctx context.Context, messages []map[string]any, tools []map[string]any) (chatResult, error) {
 	if c.APIKey == "" {
-		return "", fmt.Errorf("API key is not set")
+		return chatResult{}, fmt.Errorf("API key is not set")
 	}
 	body := map[string]any{
 		"model":       c.Model,
 		"messages":    messages,
 		"temperature": 0,
 	}
+	if len(tools) > 0 {
+		body["tools"] = tools
+		body["tool_choice"] = "auto"
+	}
 	b, _ := json.Marshal(body)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/chat/completions", bytes.NewReader(b))
 	if err != nil {
-		return "", err
+		return chatResult{}, err
 	}
 	c.setAuth(req)
 	req.Header.Set("Content-Type", "application/json")
 	res, err := c.HTTP.Do(req)
 	if err != nil {
-		return "", err
+		return chatResult{}, err
 	}
 	defer res.Body.Close()
 	payload, _ := io.ReadAll(res.Body)
 	if res.StatusCode >= 300 {
-		return "", apiError(res.StatusCode, payload)
+		return chatResult{}, apiError(res.StatusCode, payload)
 	}
 	var parsed struct {
 		Choices []struct {
 			Message struct {
-				Content string `json:"content"`
+				Content   string `json:"content"`
+				ToolCalls []struct {
+					Function struct {
+						Name      string `json:"name"`
+						Arguments string `json:"arguments"`
+					} `json:"function"`
+				} `json:"tool_calls"`
 			} `json:"message"`
 		} `json:"choices"`
 	}
 	if err := json.Unmarshal(payload, &parsed); err != nil {
-		return "", err
+		return chatResult{}, err
 	}
 	if len(parsed.Choices) == 0 {
-		return "", fmt.Errorf("openai: empty response")
+		return chatResult{}, fmt.Errorf("openai: empty response")
 	}
-	return parsed.Choices[0].Message.Content, nil
+	msg := parsed.Choices[0].Message
+	out := chatResult{Content: msg.Content}
+	if len(msg.ToolCalls) > 0 {
+		out.ToolName = msg.ToolCalls[0].Function.Name
+		out.ToolArgs = msg.ToolCalls[0].Function.Arguments
+	}
+	return out, nil
 }
 
 func apiError(status int, payload []byte) error {

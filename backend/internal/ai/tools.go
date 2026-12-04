@@ -1,0 +1,119 @@
+package ai
+
+import (
+	"encoding/json"
+	"strings"
+)
+
+type ToolHints struct {
+	PendingExpense bool
+	HasAmount      bool
+	Question       bool
+	PaidFromPhrase string
+	NannyCue       bool
+	ExtraContext   string
+}
+
+func BotTools() []map[string]any {
+	str := map[string]any{"type": "string"}
+	num := map[string]any{"type": "number"}
+	bol := map[string]any{"type": "boolean"}
+	expenseProps := map[string]any{
+		"amount_thb":  num,
+		"description": str,
+		"paid_from":   str,
+		"date":        str,
+		"is_split":    bol,
+	}
+	queryProps := map[string]any{
+		"month":     str,
+		"date":      str,
+		"caregiver": str,
+		"scope":     str,
+	}
+	nannyProps := map[string]any{
+		"caregiver":  str,
+		"date":       str,
+		"start_time": str,
+		"end_time":   str,
+		"hours":      num,
+	}
+	return []map[string]any{
+		fn("add_expense", "Log a family expense they just spent. Not a question about totals.", expenseProps),
+		fn("amend_funding", "Update who paid / which account on the pending expense confirm.", map[string]any{"paid_from": str}),
+		fn("query_spend", "Family/joint spend total for a month. No new purchase amount.", queryProps),
+		fn("query_recent_expenses", "Last few family expenses.", queryProps),
+		fn("query_nanny_hours", "Look up extra hours already logged. Do not create hours.", queryProps),
+		fn("query_contributions", "Contribution remaining vs paid. scope me or all.", queryProps),
+		fn("query_balance", "Family checking / SCB effective balance.", map[string]any{}),
+		fn("query_savings", "Savings goals progress.", map[string]any{}),
+		fn("contribute", "They paid a household contribution (not a grocery spend).", map[string]any{
+			"amount_thb": num, "paid_from": str, "date": str, "month": str,
+		}),
+		fn("set_pay_default", "Change default pay for future expenses. paid_from family_checking or personal.", map[string]any{"paid_from": str}),
+		fn("nanny_hours", "Log extra nanny hours (came early / stayed late).", nannyProps),
+		fn("nanny_holiday", "Nanny takes a usual work day off.", nannyProps),
+		fn("nanny_worked_holiday", "Nanny worked a paid government holiday.", nannyProps),
+		fn("help", "User asked for help or examples.", map[string]any{}),
+	}
+}
+
+func fn(name, desc string, props map[string]any) map[string]any {
+	return map[string]any{
+		"type": "function",
+		"function": map[string]any{
+			"name":        name,
+			"description": desc,
+			"parameters": map[string]any{
+				"type":                 "object",
+				"properties":           props,
+				"additionalProperties": false,
+			},
+		},
+	}
+}
+
+func IntentFromTool(name, argsJSON string) Intent {
+	in := Intent{Kind: strings.TrimSpace(name)}
+	raw := strings.TrimSpace(argsJSON)
+	if raw == "" {
+		return in
+	}
+	_ = json.Unmarshal([]byte(raw), &in)
+	in.Kind = strings.TrimSpace(name)
+	if in.IsSplit {
+		in.IsJoint = false
+	} else if in.Kind == "add_expense" {
+		in.IsJoint = true
+	}
+	return in
+}
+
+func toolSystemPrompt(hints ToolHints) string {
+	var b strings.Builder
+	b.WriteString("You are the LINE bot for a household finance app. Call exactly one function.\n")
+	b.WriteString("Writes: they spent/paid/bought an amount on something → add_expense. Never query_spend if they include an amount and what it was for.\n")
+	b.WriteString("Questions about totals (what's the spend, extra hours, contributions, balance, savings) → the matching query_* tool.\n")
+	b.WriteString("Follow-up with no amount naming who paid or which account → amend_funding (especially if a pending expense exists).\n")
+	b.WriteString("paid_from: family_checking, family_credit, personal, or a free phrase like \"hunter scb\".\n")
+	if hints.PendingExpense {
+		b.WriteString("A pending expense is waiting for confirm. Prefer amend_funding for paid-from follow-ups.\n")
+	}
+	if hints.Question {
+		b.WriteString("Lexer: this looks like a question.\n")
+	}
+	if hints.HasAmount {
+		b.WriteString("Lexer: an amount was found.\n")
+	}
+	if hints.PaidFromPhrase != "" {
+		b.WriteString("Lexer paid-from phrase: " + hints.PaidFromPhrase + "\n")
+	}
+	if hints.NannyCue {
+		b.WriteString("Lexer: nanny-related wording.\n")
+	}
+	if strings.TrimSpace(hints.ExtraContext) != "" {
+		b.WriteString(hints.ExtraContext)
+		b.WriteString("\n")
+	}
+	return b.String()
+}
