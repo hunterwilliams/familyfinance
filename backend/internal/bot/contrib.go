@@ -92,7 +92,11 @@ func (r *Router) handleContribute(ctx context.Context, ident *models.LineIdentit
 		return "I don't know who you are yet. Reply with /iam first.", nil
 	}
 	if cmd.Status {
-		return r.contribStatus(ctx, member)
+		month := cmd.Month
+		if month == "" {
+			month = tz.Month()
+		}
+		return r.contribStatus(ctx, member, month)
 	}
 	month := cmd.Month
 	if month == "" {
@@ -119,27 +123,15 @@ func (r *Router) handleContribute(ctx context.Context, ident *models.LineIdentit
 	return fmt.Sprintf("Confirm %s contribution of THB %.2f for %s (%s)? Reply yes or no.", label, cmd.AmountTHB, month, member.Name), nil
 }
 
-func (r *Router) contribStatus(ctx context.Context, member *models.Member) (string, error) {
-	month := tz.Month()
+func (r *Router) contribStatus(ctx context.Context, member *models.Member, month string) (string, error) {
+	if month == "" {
+		month = tz.Month()
+	}
 	report, err := r.Svc.ContributionReport(ctx, month)
 	if err != nil {
 		return "", err
 	}
-	for _, row := range report.Members {
-		if row.MemberID != member.ID.String() {
-			continue
-		}
-		return fmt.Sprintf(
-			"%s %s: remaining THB %s (cash THB %s, via debt THB %s). Overall outstanding THB %s. Record with /contrib 5000 or /contrib debt 5000.",
-			member.Name,
-			month,
-			formatSatangTHB(row.OutstandingSatang),
-			formatSatangTHB(row.CashSatang),
-			formatSatangTHB(row.DebtSatang),
-			formatSatangTHB(row.OverallOutstanding),
-		), nil
-	}
-	return fmt.Sprintf("No contribution target for %s this month. Set one on the Contributions page.", member.Name), nil
+	return formatContribMe(member, month, report), nil
 }
 
 func (r *Router) confirmContribution(ctx context.Context, payload []byte) (string, error) {

@@ -103,6 +103,7 @@ type Intent struct {
 	StartTime   string  `json:"start_time"`
 	EndTime     string  `json:"end_time"`
 	Hours       float64 `json:"hours"`
+	Scope       string  `json:"scope"`
 }
 
 type ReceiptFields struct {
@@ -117,19 +118,31 @@ func (c *Client) ParseIntent(ctx context.Context, text string, extraContext stri
 	prompt := `You extract household finance intents from English messages.
 Every expense is a family household expense unless they explicitly ask to split the bill between people.
 Return JSON only with fields:
-kind: one of add_expense, set_pay_default, contribute, nanny_hours, nanny_holiday, nanny_worked_holiday, confirm, cancel, help, other
+kind: one of add_expense, set_pay_default, contribute, nanny_hours, nanny_holiday, nanny_worked_holiday, query_nanny_hours, query_contributions, query_spend, query_recent_expenses, query_balance, query_savings, confirm, cancel, help, other
 amount_thb: number
 description: string
 is_split: true only if they want to split between members (owes me half, 50/50, her share). otherwise false
 is_joint: true unless is_split is true
 paid_from: empty to use the sender's saved default; or family_checking (joint/family/SCB family account); family_credit (KTC / family credit); personal (I paid / my card)
 For set_pay_default: paid_from must be family_checking or personal (their new default for future expenses)
-date: YYYY-MM-DD if mentioned (tomorrow/tmrw = next calendar day in Asia/Bangkok) else empty
-caregiver: nanny name if nanny hours; use the known name when the message says nanny
+date: YYYY-MM-DD if a day is mentioned (tomorrow/tmrw = next calendar day in Asia/Bangkok); YYYY-MM if only a month is mentioned; else empty (current month in Asia/Bangkok)
+caregiver: nanny name if relevant; use the known name when the message says nanny; empty for all nannies on a query
 start_time, end_time: HH:MM 24h
 hours: number if mentioned
+scope: me or all (only for query_contributions)
 
-For contribute: they paid their household contribution. amount_thb is the amount. paid_from personal or debt/credit → treat as paid via debt (set paid_from to personal); family/cash/SCB → family_checking. date YYYY-MM-DD if a month is mentioned, else empty (current month).
+Questions vs writes:
+- Logging (writes): they state an amount plus what they bought, or they log nanny extra time / holiday, or they record a contribution they already paid. Examples: "spent 350 on 7-Eleven", "nanny come early tomorrow at 7am", "I contributed 5000".
+- Asking (queries): they want a total, remaining amount, extra hours, balance, savings, or recent list. Examples: "what's the spend this month", "extra hours for Nok this month", "what are my contributions / what do I need to add", "family checking balance", "savings goals", "recent expenses".
+
+query_nanny_hours: extra hours already logged (do not create hours). caregiver empty if they ask about all nannies or do not name one.
+query_contributions: remaining vs paid. scope=me for my/I/what do I need to add; scope=all for everyone / who still owes.
+query_spend: family/joint household spend total for the month (not a new expense).
+query_recent_expenses: last few family/joint expenses (not a new expense).
+query_balance: family SCB / checking effective balance.
+query_savings: savings goals progress.
+
+For contribute: they paid their household contribution. amount_thb is the amount. paid_from personal or debt/credit → treat as paid via debt (set paid_from to personal); family/cash/SCB → family_checking. date YYYY-MM-DD if a month is mentioned, else empty (current month). If they only ask what they owe or what to add, use query_contributions not contribute.
 
 For nanny_hours extra pay only (not the usual shift):
 - come early at a time: start_time = arrival, leave end_time empty

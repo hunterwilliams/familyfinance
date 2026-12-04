@@ -203,8 +203,10 @@ func (r *Router) HandleText(ctx context.Context, lineUserID, chatID, text, opena
 			d = now
 		}
 		return r.queueNannyHours(ctx, lineUserID, chatID, nanny.WorkedHolidayFor(caregiverRef(*cg), d, paid))
+	case "query_nanny_hours", "query_contributions", "query_spend", "query_recent_expenses", "query_balance", "query_savings":
+		return r.handleQuery(ctx, ident, intent)
 	case "help":
-		return "Send a receipt photo, or text like:\n- spent 350 on 7-Eleven\n- spent 350 on 7-Eleven on SCB\n- nanny come early tomorrow at 7am\n- nanny holiday tomorrow\n- nanny working tomorrow\n- /pay family or /pay personal (your default)\n- /contrib 5000 (cash this month)\n- /contrib debt 5000\n- /due (what you still owe)\nReply yes/no to confirm.", nil
+		return helpMessage(), nil
 	default:
 		return "I didn't understand. Send a receipt photo or describe an expense. Reply help for examples.", nil
 	}
@@ -618,7 +620,17 @@ func pickCaregiver(name string, cgs []models.Caregiver) *models.Caregiver {
 			return &cgs[i]
 		}
 	}
-	return nil
+	var hit *models.Caregiver
+	for i := range cgs {
+		lower := strings.ToLower(cgs[i].Name)
+		if strings.Contains(lower, n) || strings.Contains(n, lower) {
+			if hit != nil {
+				return nil
+			}
+			hit = &cgs[i]
+		}
+	}
+	return hit
 }
 
 func derefTime(p *string) string {
