@@ -7,7 +7,7 @@ import {
   type ContributionReport,
   type Member,
 } from '../api';
-import { bangkokMonth, parseMonthInput } from '../dates';
+import { bangkokMonth, parseMonthInput, shiftMonth } from '../dates';
 
 interface Props {
   members: Member[];
@@ -134,7 +134,7 @@ export default function ContributionsPanel({ members, accounts }: Props) {
     }
   };
 
-  const totals = report?.members.reduce(
+  const totals = (report?.members ?? []).reduce(
     (acc, m) => ({
       desired: acc.desired + m.desired_satang,
       cash: acc.cash + m.cash_satang,
@@ -157,17 +157,23 @@ export default function ContributionsPanel({ members, accounts }: Props) {
       </p>
 
       <div className="toolbar">
-        <label>
-          Month{' '}
-          <input
-            type="month"
-            value={month}
-            onChange={(e) => {
-              const next = parseMonthInput(e.target.value);
-              if (next) setMonth(next);
-            }}
-          />
-        </label>
+        <span>Month</span>
+        <button type="button" className="secondary" onClick={() => setMonth(shiftMonth(month, -1))}>
+          Prev
+        </button>
+        <input
+          type="month"
+          min="2000-01"
+          max="2100-12"
+          value={month}
+          onChange={(e) => {
+            const next = parseMonthInput(e.target.value);
+            if (next) setMonth(next);
+          }}
+        />
+        <button type="button" className="secondary" onClick={() => setMonth(shiftMonth(month, 1))}>
+          Next
+        </button>
       </div>
 
       <h3>Household default</h3>

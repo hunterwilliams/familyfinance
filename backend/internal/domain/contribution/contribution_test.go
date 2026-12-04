@@ -228,6 +228,26 @@ func TestHistorySumsEachMonth(t *testing.T) {
 	assert.Equal(t, int64(24_000_00), hist[1].OutstandingSatang)
 }
 
+func TestViewMonthBeforeStartStillShowsThatMonth(t *testing.T) {
+	in := contribution.Input{
+		Members:       []contribution.MemberConfig{{ID: "a"}},
+		DefaultSatang: 10_000_00,
+		StartMonth:    feb(2026),
+		ViewMonth:     jan(2026),
+		NowMonth:      feb(2026),
+	}
+	rows := contribution.Build(in)
+	require.Len(t, rows, 1)
+	assert.Equal(t, int64(10_000_00), rows[0].DesiredSatang)
+	assert.Equal(t, int64(10_000_00), rows[0].OverallDesired)
+
+	hist := contribution.History(in)
+	require.Len(t, hist, 2)
+	assert.True(t, hist[0].Month.Equal(jan(2026)))
+	assert.Equal(t, int64(10_000_00), hist[0].DesiredSatang)
+	assert.True(t, hist[1].Month.Equal(feb(2026)))
+}
+
 func TestFirstOfMonthKeepsLocalCalendarDate(t *testing.T) {
 	loc := time.FixedZone("ICT", 7*3600)
 	got := contribution.FirstOfMonth(time.Date(2026, 11, 1, 0, 0, 0, 0, loc))

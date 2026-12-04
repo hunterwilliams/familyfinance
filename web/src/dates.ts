@@ -26,3 +26,12 @@ export function parseMonthInput(value: string): string | null {
   if (year < 2000 || year > 2100) return null;
   return `${String(year).padStart(4, '0')}-${m[2]}`;
 }
+
+export function shiftMonth(ym: string, delta: number): string {
+  const parsed = parseMonthInput(ym) ?? bangkokMonth();
+  const year = Number(parsed.slice(0, 4));
+  const month = Number(parsed.slice(5, 7));
+  const d = new Date(Date.UTC(year, month - 1 + delta, 1));
+  const next = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+  return parseMonthInput(next) ?? parsed;
+}

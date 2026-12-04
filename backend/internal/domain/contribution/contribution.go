@@ -209,8 +209,7 @@ func Build(in Input) []MemberRow {
 	return rows
 }
 
-func History(in Input) []MonthSummary {
-	_, _, _, months := window(in)
+func monthSummaries(in Input, months []time.Time) []MonthSummary {
 	perMember := make([][]monthResult, len(in.Members))
 	for i, m := range in.Members {
 		perMember[i] = memberSeries(m, in, months)
@@ -237,6 +236,16 @@ func History(in Input) []MonthSummary {
 		})
 	}
 	return out
+}
+
+func History(in Input) []MonthSummary {
+	start, view, _, months := window(in)
+	out := monthSummaries(in, months)
+	if !view.Before(start) {
+		return out
+	}
+	head := monthSummaries(in, []time.Time{view})
+	return append(head, out...)
 }
 
 func monthTotals(lines []Line, memberID string, month time.Time) (cash, debt int64) {
