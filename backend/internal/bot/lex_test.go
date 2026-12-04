@@ -53,8 +53,26 @@ func TestParseDeterministicAmendWhenPending(t *testing.T) {
 	assert.Equal(t, "hunter scb", in.PaidFrom)
 }
 
-func TestParseDeterministicNannyQuestionSkipped(t *testing.T) {
+func TestParseAddOnGroceries(t *testing.T) {
+	in, ok := ParseDeterministic("add 200 on groceries", ParseHints{})
+	require.True(t, ok)
+	assert.Equal(t, "add_expense", in.Kind)
+	assert.Equal(t, 200.0, in.AmountTHB)
+	assert.Equal(t, "groceries", in.Description)
+}
+
+func TestParsePoojaHoursQuery(t *testing.T) {
+	refs := []nanny.Ref{{Name: "Pooja", DefaultStart: "08:00", DefaultEnd: "17:00", DefaultDays: []int{1, 2, 3, 4, 5}}}
+	in, ok := ParseDeterministic("how many hours has pooja worked this month", ParseHints{NannyRefs: refs})
+	require.True(t, ok)
+	assert.Equal(t, "query_nanny_hours", in.Kind)
+	assert.Equal(t, "Pooja", in.Caregiver)
+}
+
+func TestParseDeterministicNannyQuestionUsesQuery(t *testing.T) {
 	refs := []nanny.Ref{{Name: "Nok", DefaultStart: "08:00", DefaultEnd: "17:00", DefaultDays: []int{1, 2, 3, 4, 5}}}
-	_, ok := ParseDeterministic("what's the extra hours for Nok this month", ParseHints{NannyRefs: refs})
-	assert.False(t, ok)
+	in, ok := ParseDeterministic("what's the extra hours for Nok this month", ParseHints{NannyRefs: refs})
+	require.True(t, ok)
+	assert.Equal(t, "query_nanny_hours", in.Kind)
+	assert.Equal(t, "Nok", in.Caregiver)
 }

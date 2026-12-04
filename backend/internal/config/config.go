@@ -45,7 +45,7 @@ func Load() Config {
 		WebBaseURL:             getenv("WEB_BASE_URL", "http://localhost:5173"),
 		PublicBaseURL:          getenv("PUBLIC_BASE_URL", "http://localhost:8080"),
 		OpenAIAPIKey:           os.Getenv("OPENAI_API_KEY"),
-		OpenAIModel:            getenv("OPENAI_MODEL", "gpt-4o"),
+		OpenAIModel:            getenv("OPENAI_MODEL", "gpt-4o"), // resolved per provider in ai.DefaultModel
 		OpenAIBaseURL:          os.Getenv("OPENAI_BASE_URL"),
 		LineLoginChannelID:     os.Getenv("LINE_LOGIN_CHANNEL_ID"),
 		LineLoginChannelSecret: os.Getenv("LINE_LOGIN_CHANNEL_SECRET"),

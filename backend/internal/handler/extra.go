@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -38,7 +39,7 @@ func (h *Handler) getSettings(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	h.applyEnvHasFlags(&s)
+	h.applyResolvedModel(&s, c)
 	c.JSON(http.StatusOK, s)
 }
 
@@ -64,7 +65,13 @@ func (h *Handler) patchSettings(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	req.OpenAIModel = omitBlank(req.OpenAIModel)
+	if req.OpenAIModel != nil {
+		m := strings.TrimSpace(*req.OpenAIModel)
+		if m == "" {
+			m = ai.DefaultModelID
+		}
+		req.OpenAIModel = &m
+	}
 	req.LineChannelSecret = omitBlank(req.LineChannelSecret)
 	req.LineChannelAccessToken = omitBlank(req.LineChannelAccessToken)
 	if req.OpenAIAPIKey != nil {
@@ -89,7 +96,7 @@ func (h *Handler) patchSettings(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	h.applyEnvHasFlags(&s)
+	h.applyResolvedModel(&s, c)
 	c.JSON(http.StatusOK, s)
 }
 
@@ -100,27 +107,35 @@ func (h *Handler) testAI(c *gin.Context) {
 		Check        string  `json:"check"`
 	}
 	_ = c.ShouldBindJSON(&req)
-	key, model := h.openaiCreds(c)
+	key, model, fallback := h.openaiCredsEx(c)
 	if k := omitBlank(req.OpenAIAPIKey); k != nil {
 		key = ai.NormalizeKey(*k)
 	}
 	if m := omitBlank(req.OpenAIModel); m != nil {
-		model = *m
+		requested := ai.DefaultModel(key, *m)
+		if requested != model {
+			model = requested
+			fallback = false
+		}
 	}
 	client := h.openaiClientFrom(key, model)
+	note := ""
+	if fallback {
+		note = " No model is saved in Settings or OPENAI_MODEL, so this fell back to default " + client.Model + "."
+	}
 	if req.Check == "model" {
 		if err := client.CheckModel(c.Request.Context()); err != nil {
-			c.JSON(http.StatusBadGateway, gin.H{"ok": false, "error": err.Error(), "model": client.Model})
+			c.JSON(http.StatusBadGateway, gin.H{"ok": false, "error": err.Error() + note, "model": client.Model, "openai_model_fallback": fallback})
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"ok": true, "model": client.Model, "message": "Model " + client.Model + " is available"})
+		c.JSON(http.StatusOK, gin.H{"ok": true, "model": client.Model, "openai_model_fallback": fallback, "message": "Model " + client.Model + " is available." + note})
 		return
 	}
 	if err := client.Validate(c.Request.Context()); err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"ok": false, "error": err.Error()})
+		c.JSON(http.StatusBadGateway, gin.H{"ok": false, "error": err.Error() + note, "openai_model_fallback": fallback})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"ok": true, "model": client.Model, "message": "API key works"})
+	c.JSON(http.StatusOK, gin.H{"ok": true, "model": client.Model, "openai_model_fallback": fallback, "message": "API key works." + note})
 }
 
 func (h *Handler) testLine(c *gin.Context) {
@@ -167,8 +182,17 @@ func (h *Handler) testLine(c *gin.Context) {
 }
 
 func (h *Handler) openaiCreds(c *gin.Context) (key, model string) {
+	key, model, _ = h.openaiCredsEx(c)
+	return key, model
+}
+
+func (h *Handler) openaiCredsEx(c *gin.Context) (key, model string, fallback bool) {
 	key = ai.NormalizeKey(h.cfg.OpenAIAPIKey)
-	model = strings.TrimSpace(h.cfg.OpenAIModel)
+	envModel, envSet := os.LookupEnv("OPENAI_MODEL")
+	envModel = strings.TrimSpace(envModel)
+	if envSet && envModel != "" {
+		model = envModel
+	}
 	hh, err := h.svc.EnsureHousehold(c.Request.Context())
 	if err == nil {
 		k, m, _, _, _ := h.svc.Repo().GetSettingsSecrets(c.Request.Context(), hh.ID)
@@ -180,7 +204,19 @@ func (h *Handler) openaiCreds(c *gin.Context) (key, model string) {
 			model = m
 		}
 	}
-	return key, ai.DefaultModel(key, model)
+	fallback = strings.TrimSpace(model) == ""
+	if fallback {
+		model = ai.DefaultModelID
+	}
+	return key, ai.DefaultModel(key, model), fallback
+}
+
+func (h *Handler) applyResolvedModel(s *models.HouseholdSettings, c *gin.Context) {
+	h.applyEnvHasFlags(s)
+	key, model, fallback := h.openaiCredsEx(c)
+	s.OpenAIModel = model
+	s.OpenAIModelFallback = fallback
+	_ = key
 }
 
 func (h *Handler) openaiClientFrom(key, model string) *ai.Client {

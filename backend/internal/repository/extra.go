@@ -19,7 +19,6 @@ func (r *Repository) GetSettings(ctx context.Context, householdID uuid.UUID) (mo
 		FROM household_settings WHERE household_id = $1
 	`, householdID).Scan(&openaiKey, &s.OpenAIModel, &lineSecret, &lineToken)
 	if err == pgx.ErrNoRows {
-		s.OpenAIModel = "gpt-4o"
 		return s, nil
 	}
 	if err != nil {
@@ -44,7 +43,7 @@ func (r *Repository) GetSettingsSecrets(ctx context.Context, householdID uuid.UU
 		FROM household_settings WHERE household_id = $1
 	`, householdID).Scan(&k, &m, &s, &t)
 	if err == pgx.ErrNoRows {
-		return "", "gpt-4o", "", "", nil
+		return "", "", "", "", nil
 	}
 	if err != nil {
 		return "", "", "", "", err
@@ -60,9 +59,6 @@ func (r *Repository) GetSettingsSecrets(ctx context.Context, householdID uuid.UU
 	}
 	if t != nil {
 		lineToken = *t
-	}
-	if model == "" {
-		model = "gpt-4o"
 	}
 	return
 }

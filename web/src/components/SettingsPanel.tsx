@@ -47,9 +47,8 @@ export default function SettingsPanel({ members, accounts, onAccountsChanged, on
   const saveModel = async () => {
     setError('');
     setMsg('');
-    if (!model.trim()) return;
     try {
-      const next = await api.patchSettings({ openai_model: model.trim() });
+      const next = await api.patchSettings({ openai_model: model.trim() || 'gpt-4o' });
       setS(next);
       setMsg('Model saved (API key unchanged)');
     } catch (e) {
@@ -247,13 +246,16 @@ export default function SettingsPanel({ members, accounts, onAccountsChanged, on
       )}
 
       <h3 style={{ fontSize: '0.95rem', marginTop: '1.5rem' }}>AI</h3>
-      <p className="muted">A key saved here is used instead of environment variables. OpenRouter keys start with sk-or-, OpenAI with sk-, xAI with xai-. Saving the model does not change the API key.</p>
+      {s?.openai_model_fallback && (
+        <p className="notice error">No model is saved in Settings or OPENAI_MODEL, so the app fell back to default {s.openai_model}. Save a model below if you already meant to use a specific one.</p>
+      )}
+      <p className="muted">A key saved here is used instead of environment variables. OpenRouter keys start with sk-or-, OpenAI with sk-, xAI with xai-. Saving the model does not change the API key. Empty model uses the default (gpt-4o, or openai/gpt-4o on OpenRouter).</p>
       <div className="form-col">
         <label>Model
-          <input value={model} onChange={(e) => setModel(e.target.value)} />
+          <input value={model} onChange={(e) => setModel(e.target.value)} placeholder="gpt-4o" />
         </label>
         <div className="btn-row">
-          <button type="button" onClick={saveModel} disabled={!model.trim()}>Save model</button>
+          <button type="button" onClick={saveModel}>Save model</button>
           <button type="button" className="secondary" onClick={checkModel}>Check model</button>
         </div>
         <label>AI API key {secretStatus(s?.has_openai_key)}

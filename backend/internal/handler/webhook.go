@@ -46,7 +46,10 @@ func (h *Handler) lineWebhook(c *gin.Context) {
 
 	client := linebot.NewClient(token)
 	router := &bot.Router{Svc: h.svc}
-	openaiKey, openaiModel := h.openaiCreds(c)
+	openaiKey, openaiModel, modelFallback := h.openaiCredsEx(c)
+	if modelFallback {
+		log.Warn().Str("model", openaiModel).Msg("LINE bot using default AI model; none saved in Settings or OPENAI_MODEL")
+	}
 
 	for _, ev := range payload.Events {
 		if ev.Type != "message" || ev.Message == nil {
@@ -84,6 +87,9 @@ func (h *Handler) lineWebhook(c *gin.Context) {
 		if err != nil {
 			log.Error().Err(err).Str("user", userID).Msg("line bot handler")
 			reply = "Something went wrong."
+		}
+		if modelFallback && reply != "" {
+			reply += "\n\n(No AI model is saved in Settings or OPENAI_MODEL — using " + openaiModel + ".)"
 		}
 		if ev.ReplyToken != "" && reply != "" {
 			_ = client.Reply(ev.ReplyToken, reply)

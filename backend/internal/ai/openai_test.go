@@ -22,7 +22,8 @@ func TestBaseURLAndModel(t *testing.T) {
 	assert.Equal(t, "https://openrouter.ai/api/v1", BaseURLForKey("sk-or-v1-abc", ""))
 	assert.Equal(t, "https://api.x.ai/v1", BaseURLForKey("xai-abc", ""))
 	assert.Equal(t, "http://localhost:4000/v1", BaseURLForKey("sk-abc", "http://localhost:4000/v1/"))
-	assert.Equal(t, "gpt-4o", DefaultModel("sk-abc", ""))
+	assert.Equal(t, DefaultModelID, DefaultModel("sk-abc", ""))
+	assert.Equal(t, "gpt-4o", DefaultModelID)
 	assert.Equal(t, "openai/gpt-4o", DefaultModel("sk-or-v1-abc", "gpt-4o"))
 	assert.Equal(t, "anthropic/claude-sonnet-4", DefaultModel("sk-or-v1-abc", "anthropic/claude-sonnet-4"))
 	assert.Equal(t, "grok-2-vision-1212", DefaultModel("xai-abc", "gpt-4o"))
@@ -95,7 +96,28 @@ func TestIntentFromTool(t *testing.T) {
 	assert.Equal(t, "2026-12", in.Month)
 }
 
-func TestCompleteWithToolsNoCallIsOther(t *testing.T) {
+func TestCompleteWithToolsFallsBackToJSON(t *testing.T) {
+	n := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n++
+		if n == 1 {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":{"message":"tools not supported"}}`))
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{\"kind\":\"query_nanny_hours\",\"caregiver\":\"Pooja\"}"}}]}`))
+	}))
+	defer srv.Close()
+	c := NewWithBase("sk-test", "gpt-4o", srv.URL)
+	in, err := c.CompleteWithTools(context.Background(), "how many hours has pooja worked", ToolHints{Question: true})
+	require.NoError(t, err)
+	assert.Equal(t, "query_nanny_hours", in.Kind)
+	assert.Equal(t, "Pooja", in.Caregiver)
+	assert.Equal(t, 2, n)
+}
+
+func TestCompleteWithToolsNoCallFallsBackJSON(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"hello"}}]}`))

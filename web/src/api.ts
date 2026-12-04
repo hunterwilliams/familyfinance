@@ -243,6 +243,7 @@ export interface PantryItem {
 
 export interface HouseholdSettings {
   openai_model: string;
+  openai_model_fallback?: boolean;
   has_openai_key: boolean;
   has_line_secret: boolean;
   has_line_token: boolean;

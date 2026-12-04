@@ -9,7 +9,7 @@ import (
 	"github.com/hunterwilliams/familyfinance/internal/ai"
 )
 
-var expenseRe = regexp.MustCompile(`(?i)^\s*(?:i(?:['’]?ve)?\s+|we\s+|i\s+)?(?:just\s+)?(?:spent|spend|paid|bought)\s+(?:thb\s*|฿\s*)?([0-9][0-9,]*(?:\.[0-9]+)?)\s*(?:thb|baht|฿)?(?:\s+(?:on|for)\s+|\s+)(.+?)\s*$`)
+var expenseRe = regexp.MustCompile(`(?i)^\s*(?:i(?:['’]?ve)?\s+|we\s+|i\s+)?(?:just\s+)?(?:spent|spend|paid|bought|add|added|log|logged|record)\s+(?:thb\s*|฿\s*)?([0-9][0-9,]*(?:\.[0-9]+)?)\s*(?:thb|baht|฿)?(?:\s+(?:on|for)\s+|\s+)(.+?)\s*$`)
 var inlinePaidFromRe = regexp.MustCompile(`(?i)\s+paid\s+(?:from|with|using)\s+`)
 var paidFromFollowRe = regexp.MustCompile(`(?i)^\s*(?:paid\s+(?:from|with|using)|from|using)\s+(.+?)\s*$`)
 

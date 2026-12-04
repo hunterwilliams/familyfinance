@@ -290,6 +290,10 @@ main {
   background: #fef2f2;
   color: #b91c1c;
 }
+.notice.warn {
+  background: #fffbeb;
+  color: #92400e;
+}
 
 .muted { color: #6b7280; font-size: 0.875rem; }
 

@@ -89,6 +89,7 @@ type AuthUser struct {
 type HouseholdSettings struct {
 	OpenAIAPIKey           string `json:"openai_api_key,omitempty"`
 	OpenAIModel            string `json:"openai_model"`
+	OpenAIModelFallback    bool   `json:"openai_model_fallback"`
 	LineChannelSecret      string `json:"line_channel_secret,omitempty"`
 	LineChannelAccessToken string `json:"line_channel_access_token,omitempty"`
 	HasOpenAIKey           bool   `json:"has_openai_key"`

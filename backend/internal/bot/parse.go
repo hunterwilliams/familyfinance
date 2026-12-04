@@ -1,11 +1,15 @@
 package bot
 
 import (
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/hunterwilliams/familyfinance/internal/ai"
 	"github.com/hunterwilliams/familyfinance/internal/domain/nanny"
 )
+
+var hoursWhoRe = regexp.MustCompile(`(?i)\b(?:has|have|did|for)\s+([a-z][a-z'-]+)`)
 
 type ParseHints struct {
 	PendingExpense bool
@@ -23,6 +27,9 @@ func ParseDeterministic(text string, h ParseHints) (ai.Intent, bool) {
 	if exp, ok := parseExpenseMessage(text); ok {
 		return exp, true
 	}
+	if q, ok := parseNannyHoursQuery(text, h.NannyRefs); ok {
+		return q, true
+	}
 	if lx.HasAmount && lx.Item != "" && lx.SpendVerb && !lx.Question {
 		return ai.Intent{
 			Kind:        "add_expense",
@@ -38,6 +45,39 @@ func ParseDeterministic(text string, h ParseHints) (ai.Intent, bool) {
 		}
 	}
 	return ai.Intent{}, false
+}
+
+func parseNannyHoursQuery(text string, refs []nanny.Ref) (ai.Intent, bool) {
+	if !looksLikeQuestion(text) {
+		return ai.Intent{}, false
+	}
+	lower := strings.ToLower(text)
+	if !strings.Contains(lower, "hour") && !strings.Contains(lower, "worked") && !strings.Contains(lower, "extra") {
+		return ai.Intent{}, false
+	}
+	name := ""
+	best := 0
+	for _, r := range refs {
+		n := strings.ToLower(strings.TrimSpace(r.Name))
+		if n != "" && strings.Contains(lower, n) && len(n) > best {
+			name = r.Name
+			best = len(n)
+		}
+	}
+	if name == "" {
+		if m := hoursWhoRe.FindStringSubmatch(lower); len(m) == 2 {
+			w := m[1]
+			switch w {
+			case "the", "this", "she", "he", "they", "we", "our", "nanny", "month", "extra", "hours", "any":
+			default:
+				name = w
+			}
+		}
+	}
+	if name == "" && !strings.Contains(lower, "nanny") && !strings.Contains(lower, "hour") {
+		return ai.Intent{}, false
+	}
+	return ai.Intent{Kind: "query_nanny_hours", Caregiver: name}, true
 }
 
 func hoursIntent(hours nanny.HoursIntent) ai.Intent {

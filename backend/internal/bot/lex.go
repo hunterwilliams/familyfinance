@@ -22,15 +22,17 @@ type Lex struct {
 var clockSuffixRe = regexp.MustCompile(`(?i)^\s*(?:a\.?m\.?|p\.?m\.?)\b`)
 var amountTokenRe = regexp.MustCompile(`(?i)(?:฿\s*)?([0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]+)?`)
 var onForRe = regexp.MustCompile(`(?i)\b(?:on|for)\s+(.+)$`)
+var addVerbRe = regexp.MustCompile(`(?i)\b(?:add|added|log|logged|record)\b`)
 
 func LexMessage(text string) Lex {
 	raw := strings.TrimSpace(text)
 	lx := Lex{Raw: raw, Lower: strings.ToLower(raw)}
 	lx.Question = looksLikeQuestion(raw)
 	lx.SpendVerb = strings.Contains(lx.Lower, "spent") || strings.Contains(lx.Lower, "spend") ||
-		strings.Contains(lx.Lower, "bought") || hasPaidAmount(lx.Lower)
+		strings.Contains(lx.Lower, "bought") || hasPaidAmount(lx.Lower) || addVerbRe.MatchString(lx.Lower)
 	lx.NannyCue = strings.Contains(lx.Lower, "nanny") || strings.Contains(lx.Lower, "babysitter") ||
-		strings.Contains(lx.Lower, "caregiver")
+		strings.Contains(lx.Lower, "caregiver") || strings.Contains(lx.Lower, "hour") ||
+		strings.Contains(lx.Lower, "worked")
 
 	if phrase, ok := parsePaidFromFollowup(raw); ok {
 		lx.PaidFromFollowup = true

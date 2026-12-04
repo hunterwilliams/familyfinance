@@ -67,25 +67,28 @@ func BaseURLForKey(key, override string) string {
 	}
 }
 
+// DefaultModelID is the built-in model when none is configured.
+const DefaultModelID = "gpt-4o"
+
 func DefaultModel(key, model string) string {
 	model = strings.TrimSpace(model)
 	switch {
 	case isOpenRouterKey(key):
-		if model == "" || model == "gpt-4o" {
-			return "openai/gpt-4o"
+		if model == "" || model == DefaultModelID {
+			return "openai/" + DefaultModelID
 		}
 		if model == "gpt-4o-mini" {
 			return "openai/gpt-4o-mini"
 		}
 		return model
 	case isXAIKey(key):
-		if model == "" || model == "gpt-4o" {
+		if model == "" || model == DefaultModelID {
 			return "grok-2-vision-1212"
 		}
 		return model
 	default:
 		if model == "" {
-			return "gpt-4o"
+			return DefaultModelID
 		}
 		return model
 	}
@@ -121,12 +124,47 @@ func (c *Client) CompleteWithTools(ctx context.Context, text string, hints ToolH
 		{"role": "user", "content": text},
 	}, BotTools())
 	if err != nil {
-		return Intent{}, err
+		return c.parseIntentJSON(ctx, text, hints)
 	}
 	if res.ToolName != "" {
 		return IntentFromTool(res.ToolName, res.ToolArgs), nil
 	}
+	if in, ok := intentFromJSON(res.Content, text); ok {
+		return in, nil
+	}
+	return c.parseIntentJSON(ctx, text, hints)
+}
+
+func (c *Client) parseIntentJSON(ctx context.Context, text string, hints ToolHints) (Intent, error) {
+	raw, err := c.chat(ctx, []map[string]any{
+		{"role": "system", "content": "Return JSON only with kind and fields. kind is one of add_expense, amend_funding, query_nanny_hours, query_contributions, query_spend, query_recent_expenses, query_balance, query_savings, contribute, set_pay_default, nanny_hours, nanny_holiday, nanny_worked_holiday, help, other. For add_expense set amount_thb and description. For query_nanny_hours set caregiver. For amend_funding set paid_from."},
+		{"role": "user", "content": toolSystemPrompt(hints) + "\nMessage: " + text},
+	})
+	if err != nil {
+		return Intent{}, err
+	}
+	if in, ok := intentFromJSON(raw, text); ok {
+		return in, nil
+	}
 	return Intent{Kind: "other", Description: text}, nil
+}
+
+func intentFromJSON(raw, fallback string) (Intent, bool) {
+	s := extractJSON(raw)
+	if s == "" || !strings.Contains(s, "{") {
+		return Intent{}, false
+	}
+	var in Intent
+	if err := json.Unmarshal([]byte(s), &in); err != nil || strings.TrimSpace(in.Kind) == "" {
+		return Intent{}, false
+	}
+	if in.Kind == "add_expense" && !in.IsSplit {
+		in.IsJoint = true
+	}
+	if fallback != "" && in.Description == "" {
+		in.Description = fallback
+	}
+	return in, true
 }
 
 func (c *Client) ParseReceiptImage(ctx context.Context, imageBase64, mime string, memberHint string) (ReceiptFields, error) {
