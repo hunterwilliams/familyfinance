@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, formatTHB, type Account, type Member, type SettlementReport } from '../api';
-import { bangkokDate, bangkokMonth, parseMonthInput } from '../dates';
+import { bangkokDate, bangkokMonth } from '../dates';
+import MonthPicker from './MonthPicker';
 
 interface Props {
   members: Member[];
@@ -31,7 +32,10 @@ export default function SettlementDashboard({ members, accounts }: Props) {
 
   useEffect(() => {
     api.getSettlementReport(month)
-      .then(setReport)
+      .then((r) => {
+        setError('');
+        setReport(r);
+      })
       .catch((e) => setError(e.message));
   }, [month]);
 
@@ -130,19 +134,7 @@ export default function SettlementDashboard({ members, accounts }: Props) {
           {!checking && <p className="muted">No family checking account configured.</p>}
 
           <h3 style={{ marginTop: '1.5rem', fontSize: '0.95rem' }}>Who owes whom (splits)</h3>
-          <div className="toolbar">
-            <label>
-              Month{' '}
-              <input
-                type="month"
-                value={month}
-                onChange={(e) => {
-                  const next = parseMonthInput(e.target.value);
-                  if (next) setMonth(next);
-                }}
-              />
-            </label>
-          </div>
+          <MonthPicker value={month} onChange={setMonth} />
           <div className="stat-grid" style={{ marginBottom: '1.5rem' }}>
             {Object.values(report.positions).map((p) => (
               <div key={p.member_id} className="stat-card">

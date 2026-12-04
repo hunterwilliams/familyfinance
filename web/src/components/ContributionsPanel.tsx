@@ -7,7 +7,8 @@ import {
   type ContributionReport,
   type Member,
 } from '../api';
-import { bangkokMonth, parseMonthInput, shiftMonth } from '../dates';
+import { bangkokMonth, parseMonthInput } from '../dates';
+import MonthPicker from './MonthPicker';
 
 interface Props {
   members: Member[];
@@ -156,25 +157,7 @@ export default function ContributionsPanel({ members, accounts }: Props) {
         balance on Balance.
       </p>
 
-      <div className="toolbar">
-        <span>Month</span>
-        <button type="button" className="secondary" onClick={() => setMonth(shiftMonth(month, -1))}>
-          Prev
-        </button>
-        <input
-          type="month"
-          min="2000-01"
-          max="2100-12"
-          value={month}
-          onChange={(e) => {
-            const next = parseMonthInput(e.target.value);
-            if (next) setMonth(next);
-          }}
-        />
-        <button type="button" className="secondary" onClick={() => setMonth(shiftMonth(month, 1))}>
-          Next
-        </button>
-      </div>
+      <MonthPicker value={month} onChange={setMonth} />
 
       <h3>Household default</h3>
       <p className="muted">Applies only to months without their own saved amount.</p>
@@ -184,6 +167,8 @@ export default function ContributionsPanel({ members, accounts }: Props) {
             Start tracking{' '}
             <input
               type="month"
+              min="2000-01"
+              max="2100-12"
               value={startMonth}
               onChange={(e) => {
                 if (e.target.value === '') {

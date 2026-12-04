@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, formatTHB, thbToSatang, type Caregiver, type HourEntry, type PaidHoliday } from '../api';
-import { bangkokDate, bangkokMonth, parseMonthInput } from '../dates';
+import { bangkokDate, bangkokMonth } from '../dates';
+import MonthPicker from './MonthPicker';
 
 const WEEKDAYS = [
   { id: 1, label: 'Mon' },
@@ -107,6 +108,7 @@ export default function NannyPanel() {
       }
       setEdits(next);
       setForm((prev) => ({ ...prev, caregiver_id: defaultNannyId(list, prev.caregiver_id) }));
+      setError('');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed');
     }
@@ -253,16 +255,7 @@ export default function NannyPanel() {
           <p className="muted">Usual days and hours are unpaid. Extra time (come early) adds hours to pay. A personal day off on a usual work day offsets extra. Thai government paid holidays do not change hours owed unless they work — then the usual shift is extra pay.</p>
           {error && <p className="error">{error}</p>}
           {msg && <p className="success">{msg}</p>}
-          <div className="toolbar">
-            <input
-              type="month"
-              value={month}
-              onChange={(e) => {
-                const next = parseMonthInput(e.target.value);
-                if (next) setMonth(next);
-              }}
-            />
-          </div>
+          <MonthPicker value={month} onChange={setMonth} />
           <div className="stat-grid">
             {totals.map(({ c, extra, holiday, net, cost }) => (
               <div key={c.id} className="stat-card">
