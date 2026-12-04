@@ -10,10 +10,11 @@ import (
 )
 
 var expenseRe = regexp.MustCompile(`(?i)^\s*(?:i(?:['’]?ve)?\s+|we\s+|i\s+)?(?:just\s+)?(?:spent|spend|paid|bought|add|added|log|logged|record)\s+(?:thb\s*|฿\s*)?([0-9][0-9,]*(?:\.[0-9]+)?)\s*(?:thb|baht|฿)?(?:\s+(?:on|for)\s+|\s+)(.+?)\s*$`)
-var inlinePaidFromRe = regexp.MustCompile(`(?i)\s+(?:paid\s+)?(?:from|with|using)\s+`)
-var paidFromFollowRe = regexp.MustCompile(`(?i)^\s*(?:paid\s+(?:from|with|using)|from|using)\s+(.+?)\s*$`)
-var anywherePaidFromRe = regexp.MustCompile(`(?i)(?:^|\s)(?:paid\s+)?(?:from|with|using)\s+`)
+var inlinePaidFromRe = regexp.MustCompile(`(?i)\s+(?:paid\s+)?(?:from|with|using|via)\s+`)
+var paidFromFollowRe = regexp.MustCompile(`(?i)^\s*(?:paid\s+(?:from|with|using|via)|from|using|via)\s+(.+?)\s*$`)
+var anywherePaidFromRe = regexp.MustCompile(`(?i)(?:^|\s)(?:paid\s+)?(?:from|with|using|via)\s+`)
 var amountOnlyRe = regexp.MustCompile(`(?i)^\s*(?:thb\s*|฿\s*)?[0-9][0-9,]*(?:\.[0-9]+)?\s*(?:thb|baht|฿)?\s*$`)
+var negatedFamilyRe = regexp.MustCompile(`(?i)\bnot\b[\s,]+(?:from\s+)?(?:the\s+)?(?:family|joint|household)(?:\s+checking)?`)
 
 func parseExpenseMessage(text string) (ai.Intent, bool) {
 	m := expenseRe.FindStringSubmatch(strings.TrimSpace(text))
@@ -87,7 +88,7 @@ func looksLikeFundingPhrase(s string) bool {
 	if lower == "" {
 		return false
 	}
-	if lower == "me" || lower == "i" || lower == "mine" || lower == "myself" || strings.HasPrefix(lower, "my ") {
+	if isSelfFundingPhrase(lower) {
 		return true
 	}
 	for _, k := range []string{"scb", "ktc", "family", "joint", "household", "personal", "checking", "credit"} {
@@ -96,6 +97,20 @@ func looksLikeFundingPhrase(s string) bool {
 		}
 	}
 	return false
+}
+
+func looksLikePayOptionsQuery(text string) bool {
+	lower := strings.ToLower(strings.TrimSpace(text))
+	if strings.Contains(lower, "payment option") || strings.Contains(lower, "pay option") ||
+		strings.Contains(lower, "payment method") || strings.Contains(lower, "pay method") {
+		return true
+	}
+	if strings.Contains(lower, "how can i pay") || strings.Contains(lower, "how do i pay") {
+		return true
+	}
+	hasPay := strings.Contains(lower, "pay") || strings.Contains(lower, "paid from")
+	hasWhat := strings.HasPrefix(lower, "what") || strings.Contains(lower, "which") || strings.Contains(lower, "option")
+	return hasPay && hasWhat && (strings.Contains(lower, "option") || strings.Contains(lower, "method") || strings.Contains(lower, "account"))
 }
 
 func looksLikeQuestion(text string) bool {

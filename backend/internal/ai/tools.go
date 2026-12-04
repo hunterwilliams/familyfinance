@@ -13,6 +13,8 @@ type ToolHints struct {
 	NannyCue       bool
 	ExtraContext   string
 	PendingSummary string
+	PayOptions     string
+	PendingKind    string
 }
 
 func BotTools() []map[string]any {
@@ -47,6 +49,7 @@ func BotTools() []map[string]any {
 		fn("query_nanny_hours", "Look up extra hours already logged. Do not create hours.", queryProps),
 		fn("query_contributions", "Contribution remaining vs paid. scope me or all.", queryProps),
 		fn("query_balance", "Family checking / SCB effective balance.", map[string]any{}),
+		fn("query_pay_options", "List how they can say who paid / which account.", map[string]any{}),
 		fn("query_savings", "Savings goals progress.", map[string]any{}),
 		fn("contribute", "They paid a household contribution (not a grocery spend).", map[string]any{
 			"amount_thb": num, "paid_from": str, "date": str, "month": str,
@@ -95,12 +98,21 @@ func toolSystemPrompt(hints ToolHints) string {
 	b.WriteString("You are the LINE bot for a household finance app. Call exactly one function.\n")
 	b.WriteString("Writes: they spent/paid/bought an amount on something → add_expense. Never query_spend if they include an amount and what it was for.\n")
 	b.WriteString("Questions about totals (what's the spend, extra hours, contributions, balance, savings) → the matching query_* tool.\n")
-	b.WriteString("Follow-up with no amount naming who paid or which account → amend_funding (especially if a pending expense exists).\n")
-	b.WriteString("paid_from: family_checking, family_credit, personal, or a free phrase like \"hunter scb\".\n")
-	if hints.PendingExpense {
-		b.WriteString("A pending expense is waiting for confirm. Prefer amend_funding for paid-from follow-ups, even if they repeat the amount. Do not start a new add_expense unless the amount or item is clearly different.\n")
+	b.WriteString("What payment options / methods / accounts can I pay from → query_pay_options.\n")
+	b.WriteString("Follow-up with no amount naming who paid or which account → amend_funding (especially if a pending expense exists). paid from me / via me / not family checking means personal reimbursement.\n")
+	b.WriteString("paid_from: family_checking, family_credit, personal, me, or a free phrase like \"hunter scb\".\n")
+	if hints.PendingExpense || strings.TrimSpace(hints.PendingKind) != "" {
+		kind := hints.PendingKind
+		if kind == "" {
+			kind = "expense"
+		}
+		b.WriteString("A pending " + kind + " is waiting for yes/no. This message is a follow-up, not a new yes/no. If they change who paid or which account, call amend_funding. If they ask what they can pay from, call query_pay_options. Do not start a new add_expense unless the amount or item is clearly a different purchase.\n")
 		if strings.TrimSpace(hints.PendingSummary) != "" {
 			b.WriteString("Pending confirm: " + hints.PendingSummary + "\n")
+		}
+		if strings.TrimSpace(hints.PayOptions) != "" {
+			b.WriteString("Known payment options: " + hints.PayOptions + "\n")
+			b.WriteString("paid_from me / personal / via me / not family checking = the sender paid (reimbursement). family checking / joint SCB = no reimbursement.\n")
 		}
 	}
 	if hints.Question {

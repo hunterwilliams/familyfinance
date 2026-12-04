@@ -61,6 +61,25 @@ func TestApplyFundingPhraseHunterSCB(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, hunterID.String(), next.PaidByMemberID)
 	assert.Equal(t, personal.ID.String(), next.AccountID)
+
+	next, ok = applyFundingPhrase(d, "me not family checking", &hunter, members, accounts)
+	require.True(t, ok)
+	assert.Equal(t, hunterID.String(), next.PaidByMemberID)
+	assert.Equal(t, "", next.AccountID)
+
+	next, ok = applyFundingPhrase(d, "me", &hunter, members, accounts)
+	require.True(t, ok)
+	assert.Equal(t, hunterID.String(), next.PaidByMemberID)
+}
+
+func TestFundingCatalogIncludesMe(t *testing.T) {
+	hunterID := uuid.New()
+	hunter := models.Member{ID: hunterID, Name: "Hunter"}
+	personal := models.Account{MemberID: &hunterID, Name: "SCB debit", Type: models.AccountPersonal, Institution: "SCB"}
+	cat := fundingCatalog(&hunter, []models.Member{hunter}, []models.Account{personal})
+	assert.Contains(t, cat, "personal/me")
+	assert.Contains(t, cat, "my scb")
+	assert.Contains(t, cat, "family_checking")
 }
 
 func TestResolveFundingPhraseMissingPersonalSCB(t *testing.T) {

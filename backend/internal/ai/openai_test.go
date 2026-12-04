@@ -128,3 +128,16 @@ func TestCompleteWithToolsNoCallFallsBackJSON(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "other", in.Kind)
 }
+
+func TestToolSystemPromptPendingFollowup(t *testing.T) {
+	p := toolSystemPrompt(ToolHints{
+		PendingExpense: true,
+		PendingKind:    "expense",
+		PendingSummary: "฿878.00 groceries, currently family checking",
+		PayOptions:     "family_checking; personal/me",
+	})
+	assert.Contains(t, p, "follow-up")
+	assert.Contains(t, p, "฿878.00 groceries")
+	assert.Contains(t, p, "personal/me")
+	assert.Contains(t, p, "amend_funding")
+}

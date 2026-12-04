@@ -33,6 +33,7 @@ func helpMessage() string {
 		"- what's the spend this month\n" +
 		"- recent expenses\n" +
 		"- family checking balance\n" +
+		"- what payment options do I have\n" +
 		"- savings goals\n" +
 		"- /pay family or /pay personal (your default)\n" +
 		"- /contrib 5000 (cash this month)\n" +
@@ -70,6 +71,8 @@ func (r *Router) handleQuery(ctx context.Context, ident *models.LineIdentity, in
 		return r.queryBalance(ctx)
 	case "query_savings":
 		return r.querySavings(ctx)
+	case "query_pay_options":
+		return r.queryPayOptions(ctx, ident)
 	default:
 		return "I didn't understand. Send a receipt photo or describe an expense. Reply help for examples.", nil
 	}
@@ -286,6 +289,61 @@ func formatRecent(month string, joint []models.Transaction, limit int) string {
 		fmt.Fprintf(&b, "\n%s  THB %s  %s", t.TransactionDate.Format("2006-01-02"), formatSatangTHB(t.AmountSatang), desc)
 	}
 	return b.String()
+}
+
+func (r *Router) queryPayOptions(ctx context.Context, ident *models.LineIdentity) (string, error) {
+	if ident == nil {
+		ident = &models.LineIdentity{}
+	}
+	member, _ := r.linkedMember(ctx, ident)
+	members, err := r.Svc.ListMembers(ctx)
+	if err != nil {
+		return "", err
+	}
+	accounts, err := r.Svc.ListAccounts(ctx)
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	b.WriteString("Payment options for a family expense:")
+	b.WriteString("\n- family checking (joint SCB) — no reimbursement. Say: paid from family checking")
+	b.WriteString("\n- family credit (KTC). Say: paid from family credit")
+	b.WriteString("\n- you paid, SCB reimburses you. Say: paid from me")
+	for _, a := range accounts {
+		if a.Type != models.AccountPersonal {
+			continue
+		}
+		label := strings.TrimSpace(a.Institution)
+		if label == "" {
+			label = a.Name
+		}
+		if member != nil && a.MemberID != nil && *a.MemberID == member.ID {
+			fmt.Fprintf(&b, "\n- your %s. Say: paid from my %s", a.Name, strings.ToLower(label))
+			continue
+		}
+		who := ""
+		for _, m := range members {
+			if a.MemberID != nil && m.ID == *a.MemberID {
+				who = m.Name
+				break
+			}
+		}
+		if who != "" {
+			fmt.Fprintf(&b, "\n- %s %s. Say: paid from %s %s", who, a.Name, strings.ToLower(who), strings.ToLower(label))
+		}
+	}
+	if member != nil {
+		b.WriteString("\n")
+		b.WriteString(currentDefaultHint(*member))
+	}
+	if r.hasPendingExpense(ctx, ident.LineUserID) {
+		if sum := r.pendingExpenseSummary(ctx, ident.LineUserID); sum != "" {
+			b.WriteString("\nPending: ")
+			b.WriteString(sum)
+			b.WriteString(". Reply with one of the paid-from lines above.")
+		}
+	}
+	return b.String(), nil
 }
 
 func (r *Router) queryBalance(ctx context.Context) (string, error) {

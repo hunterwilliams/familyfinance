@@ -1,6 +1,7 @@
 package bot
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/hunterwilliams/familyfinance/internal/domain/nanny"
@@ -61,6 +62,28 @@ func TestParseDeterministicAmendWhenPending(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "amend_funding", in.Kind)
 	assert.Equal(t, "my scb", in.PaidFrom)
+}
+
+func TestParsePaidFromMeNotFamily(t *testing.T) {
+	in, ok := ParseDeterministic("Paid from me not family checking", ParseHints{PendingExpense: true})
+	require.True(t, ok)
+	assert.Equal(t, "amend_funding", in.Kind)
+	assert.True(t, strings.Contains(strings.ToLower(in.PaidFrom), "me"))
+}
+
+func TestParseGroceriesViaMe(t *testing.T) {
+	in, ok := ParseDeterministic("878 on groceries via me", ParseHints{})
+	require.True(t, ok)
+	assert.Equal(t, "add_expense", in.Kind)
+	assert.Equal(t, 878.0, in.AmountTHB)
+	assert.Equal(t, "groceries", in.Description)
+	assert.Equal(t, "me", in.PaidFrom)
+}
+
+func TestParsePaymentOptionsQuery(t *testing.T) {
+	in, ok := ParseDeterministic("What payment options do I have", ParseHints{})
+	require.True(t, ok)
+	assert.Equal(t, "query_pay_options", in.Kind)
 }
 
 func TestParseGroceriesFromMySCB(t *testing.T) {

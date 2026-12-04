@@ -99,36 +99,64 @@ func (r *Router) HandleText(ctx context.Context, lineUserID, chatID, text, opena
 	cgs, _ := r.Svc.ListCaregivers(ctx)
 	refs := caregiverRefs(cgs)
 	paid := r.paidCalendar(ctx)
-	pendingExpense := r.hasPendingExpense(ctx, lineUserID)
-
-	if intent, ok := ParseDeterministic(text, ParseHints{
+	pendingKind, pendingOK := r.latestPendingKind(ctx, lineUserID)
+	pendingExpense := pendingOK && pendingKind == "expense"
+	parseHints := ParseHints{
 		PendingExpense: pendingExpense,
 		NannyRefs:      refs,
 		PaidHolidays:   paid,
 		Now:            now,
-	}); ok {
-		return r.dispatchIntent(ctx, ident, lineUserID, chatID, intent, now, cgs, paid)
+	}
+
+	// Yes/no already handled. Any other reply while a confirm is waiting goes to the model.
+	if !pendingOK {
+		if intent, ok := ParseDeterministic(text, parseHints); ok {
+			return r.dispatchIntent(ctx, ident, lineUserID, chatID, intent, now, cgs, paid)
+		}
 	}
 
 	lx := LexMessage(text)
-	if !pendingExpense && lx.HasAmount && lx.PaidFrom != "" && lx.Item == "" && !lx.Question {
+	if !pendingOK && lx.HasAmount && lx.PaidFrom != "" && lx.Item == "" && !lx.Question {
 		return fmt.Sprintf("I need what the ฿%.0f was for. Try: %.0f for groceries from %s", lx.Amount, lx.Amount, lx.PaidFrom), nil
 	}
 	hints := lx.ToolHints(pendingExpense)
 	hints.ExtraContext = nannyContext(cgs)
+	hints.PendingKind = pendingKind
 	hints.PendingSummary = r.pendingExpenseSummary(ctx, lineUserID)
+	if pendingOK {
+		member, _ := r.linkedMember(ctx, ident)
+		members, _ := r.Svc.ListMembers(ctx)
+		accounts, _ := r.Svc.ListAccounts(ctx)
+		hints.PayOptions = fundingCatalog(member, members, accounts)
+		if hints.PendingSummary == "" {
+			hints.PendingSummary = pendingKind + " waiting for yes/no"
+		}
+	}
 	client := ai.New(openaiKey, openaiModel)
 	intent, err := client.CompleteWithTools(ctx, text, hints)
 	if err != nil {
-		return r.parseFailMessage(ctx, lineUserID, pendingExpense), nil
+		if pendingOK {
+			if fallback, ok := ParseDeterministic(text, parseHints); ok {
+				return r.dispatchIntent(ctx, ident, lineUserID, chatID, fallback, now, cgs, paid)
+			}
+		}
+		return r.parseFailMessage(ctx, lineUserID, pendingOK), nil
 	}
 	intent = normalizeIntent(intent, text)
 	return r.dispatchIntent(ctx, ident, lineUserID, chatID, intent, now, cgs, paid)
 }
 
 func (r *Router) hasPendingExpense(ctx context.Context, lineUserID string) bool {
+	kind, ok := r.latestPendingKind(ctx, lineUserID)
+	return ok && kind == "expense"
+}
+
+func (r *Router) latestPendingKind(ctx context.Context, lineUserID string) (string, bool) {
 	id, kind, _, err := r.Svc.Repo().LatestPending(ctx, lineUserID)
-	return err == nil && id != uuid.Nil && kind == "expense"
+	if err != nil || id == uuid.Nil {
+		return "", false
+	}
+	return kind, true
 }
 
 func (r *Router) pendingExpenseDraft(ctx context.Context, lineUserID string) (ExpenseDraft, bool) {
@@ -161,7 +189,7 @@ func (r *Router) parseFailMessage(ctx context.Context, lineUserID string, pendin
 		if sum := r.pendingExpenseSummary(ctx, lineUserID); sum != "" {
 			return "There's still a pending " + sum + ". Reply yes, no, cancel, or how it was paid (paid from my scb / paid from family checking). I couldn't use that last message to change who paid."
 		}
-		return "There's still a pending expense. Reply yes, no, cancel, or paid from my scb."
+		return "There's still a pending confirm. Reply yes, no, cancel, or say who paid (paid from me / paid from family checking)."
 	}
 	return "I could not parse that. Try: spent 200 on groceries or nanny come early tomorrow at 7am"
 }
@@ -213,7 +241,7 @@ func (r *Router) dispatchIntent(ctx context.Context, ident *models.LineIdentity,
 			return "Nothing pending to update. Send an expense first, then say paid from my scb.", nil
 		}
 		return msg, nil
-	case "query_nanny_hours", "query_contributions", "query_spend", "query_recent_expenses", "query_balance", "query_savings":
+	case "query_nanny_hours", "query_contributions", "query_spend", "query_recent_expenses", "query_balance", "query_savings", "query_pay_options":
 		return r.handleQuery(ctx, ident, intent)
 	case "contribute":
 		cmd := contribAction{AmountTHB: intent.AmountTHB, Kind: models.ContributionKindCash}

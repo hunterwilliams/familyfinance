@@ -137,7 +137,7 @@ func (c *Client) CompleteWithTools(ctx context.Context, text string, hints ToolH
 
 func (c *Client) parseIntentJSON(ctx context.Context, text string, hints ToolHints) (Intent, error) {
 	raw, err := c.chat(ctx, []map[string]any{
-		{"role": "system", "content": "Return JSON only with kind and fields. kind is one of add_expense, amend_funding, query_nanny_hours, query_contributions, query_spend, query_recent_expenses, query_balance, query_savings, contribute, set_pay_default, nanny_hours, nanny_holiday, nanny_worked_holiday, help, other. For add_expense set amount_thb and description. For query_nanny_hours set caregiver. For amend_funding set paid_from."},
+		{"role": "system", "content": "Return JSON only with kind and fields. kind is one of add_expense, amend_funding, query_nanny_hours, query_contributions, query_spend, query_recent_expenses, query_balance, query_pay_options, query_savings, contribute, set_pay_default, nanny_hours, nanny_holiday, nanny_worked_holiday, help, other. For add_expense set amount_thb and description. For query_nanny_hours set caregiver. For amend_funding set paid_from (me means personal)."},
 		{"role": "user", "content": toolSystemPrompt(hints) + "\nMessage: " + text},
 	})
 	if err != nil {

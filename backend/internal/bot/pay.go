@@ -61,7 +61,17 @@ func isSelfFundingPhrase(lower string) bool {
 	if strings.HasPrefix(lower, "my ") || strings.Contains(lower, " my ") {
 		return true
 	}
-	return strings.Contains(lower, "my money") || strings.Contains(lower, "my card") || strings.Contains(lower, "personal")
+	if strings.Contains(lower, "my money") || strings.Contains(lower, "my card") || strings.Contains(lower, "personal") {
+		return true
+	}
+	first := strings.Fields(strings.NewReplacer(",", " ", ".", " ").Replace(lower))
+	if len(first) > 0 {
+		switch first[0] {
+		case "me", "i", "mine", "myself":
+			return true
+		}
+	}
+	return strings.HasSuffix(lower, " via me") || strings.Contains(lower, " via me ")
 }
 
 func resolveFundingPhrase(d ExpenseDraft, phrase string, sender *models.Member, members []models.Member, accounts []models.Account) (ExpenseDraft, string) {
@@ -81,9 +91,15 @@ func resolveFundingPhrase(d ExpenseDraft, phrase string, sender *models.Member, 
 		}
 	}
 	family := strings.Contains(lower, "family") || strings.Contains(lower, "joint") || strings.Contains(lower, "household")
+	if negatedFamilyRe.MatchString(lower) {
+		family = false
+		if sender != nil {
+			member = sender
+		}
+	}
 	ktc := strings.Contains(lower, "ktc") || (strings.Contains(lower, "credit") && !strings.Contains(lower, "debit"))
 	scb := strings.Contains(lower, "scb")
-	checking := strings.Contains(lower, "checking")
+	checking := strings.Contains(lower, "checking") && !negatedFamilyRe.MatchString(lower)
 	mine := isSelfFundingPhrase(lower)
 	if mine && sender != nil {
 		member = sender
@@ -129,6 +145,38 @@ func personalAccountMissing(bank string, who *models.Member, accounts []models.A
 		name = who.Name
 	}
 	return "I don't have a personal " + bank + " payment method for " + name + ". Family checking is the joint SCB. Add yours in Settings, or say paid from family checking. " + fundingOptionsHint(who, nil, accounts)
+}
+
+func fundingCatalog(sender *models.Member, members []models.Member, accounts []models.Account) string {
+	parts := []string{
+		"family_checking (joint SCB, no reimbursement)",
+		"family_credit (KTC)",
+		"personal/me (sender paid, SCB reimburses)",
+	}
+	for _, a := range accounts {
+		if a.Type != models.AccountPersonal {
+			continue
+		}
+		label := strings.TrimSpace(a.Institution)
+		if label == "" {
+			label = a.Name
+		}
+		if sender != nil && a.MemberID != nil && *a.MemberID == sender.ID {
+			parts = append(parts, "my "+strings.ToLower(label)+" ("+a.Name+")")
+			continue
+		}
+		who := ""
+		for _, m := range members {
+			if a.MemberID != nil && m.ID == *a.MemberID {
+				who = m.Name
+				break
+			}
+		}
+		if who != "" {
+			parts = append(parts, strings.ToLower(who+" "+label))
+		}
+	}
+	return strings.Join(parts, "; ")
 }
 
 func fundingOptionsHint(sender *models.Member, members []models.Member, accounts []models.Account) string {
